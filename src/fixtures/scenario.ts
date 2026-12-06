@@ -166,12 +166,12 @@ export class ScenarioBuilder {
     return this;
   }
 
-  /** Convenience: pinch, trace a polyline, release. Starts at the first point. */
+  /** Convenience: move to the first point, pinch, trace the polyline, release, settle. */
   stroke(points: readonly Vec2[], { speed = 700, closed = 1 } = {}): this {
     const [first, ...rest] = points;
     if (!first) return this;
     this.moveTo(first, 250).pinchTo(closed).hold(60).path(rest, speed).hold(60).pinchTo(0);
-    return this;
+    return this.hold(150);
   }
 
   /** The hand leaves the camera's view for `ms`. */

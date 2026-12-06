@@ -9,8 +9,8 @@
 | Plan (Phases 1–3)         | ✅ committed (`PLAN.md`) |
 | M0 Scaffold               | ✅ done                  |
 | M1 Vertical slice         | ✅ done                  |
-| M2 Gesture engine         | ⏳ next                  |
-| M3 Document model         | —                        |
+| M2 Gesture engine         | ✅ done                  |
+| M3 Document model         | ⏳ next                  |
 | M4 Hands-free UI          | —                        |
 | M5 Performance            | —                        |
 | M6 Calibration & settings | —                        |
@@ -19,7 +19,7 @@
 
 ## Next step
 
-M2: the scenario test suite. Fixture-replay tests through the full pipeline (hover jitter, borderline hover in the hysteresis band, dropouts mid-stroke, tracking loss, air-click, left hand, scale and roll), metric helpers (false strokes, strokes per intended stroke, endpoint error), and gesture-machine unit tests for every transition.
+M3: unit tests for the document model (history limits, store begin/extend/end, eraser hit-testing incl. width, clear/undo, tool activation), path building and SVG export. Add SVG export to the UI (keyboard shortcut or long-press of Save) and check resize-safety in the browser.
 
 ## Log
 
@@ -40,6 +40,13 @@ M2: the scenario test suite. Fixture-replay tests through the full pipeline (hov
 - `src/app/engine.ts`: wires everything outside React; rAF render loop; perf stats. UI: top bar, status pill, intro card, error card, demo badge, camera PiP with ROI box, skeleton and pinch meter; perf HUD (H).
 - **Verified in a real browser (Edge via the in-app pane, dev server):** the demo draws 13 strokes and makes 3 air-clicked colour changes. The real MediaPipe path loads on the main thread with the GPU delegate: model load 766 ms, median inference 6.4 ms on a blank 640×480 frame on this machine (a gaming laptop, so not representative of a mid-range target).
 - Tests: 38 passing (One-Euro, geometry invariance, mapping, App component with mouse drawing + undo/redo).
+
+### M2 Gesture engine
+
+- `src/fixtures/harness.ts`: `runFrames` runs frames through the exact app path (pipeline → AirController → BoardStore). Metric helpers: intended strokes from ground truth, endpoint error, and a **naive baseline** (single threshold on the same ratio, no hysteresis or debounce).
+- `gestureMachine.test.ts` (15 tests): every transition, hysteresis band, press/release debounce, tail trimming, loss grace, and a property test (50 random 300-frame sequences: downs and ups always balanced, no moves outside a stroke).
+- `scenarios.test.ts` (25 tests): 10 s of hover jitter → 0 strokes; 20 s of borderline hover at ratio 0.40 → 0 strokes (naive detector: >5); glitches mid-stroke (1–2 frames misread open, 3–5 frames lost) → still 1 stroke (naive: 2); long loss ends the stroke without a jump; release hook trimmed; invariance (left hand, 0.6×/1.6× scale, ±30° roll, 45° tilt, 16:9 camera, 2.5 px noise); air-click, slide-off cancel, strokes passing over the toolbar, eraser + undo; the demo session (13 strokes, 3 colour changes).
+- Fixed a fixture bug found by the tests: `stroke()` ended right after release, so the 80 ms release confirmation never happened before the harness reset the machine. It now settles for 150 ms.
 
 ## Decisions made along the way
 
