@@ -8,11 +8,25 @@ import type { GesturePhase } from '../input/gestureMachine';
 import { GesturePipeline, type PipelineOutput } from '../input/pipeline';
 import type { HandFrame, Vec2 } from '../input/types';
 import type { Delegate } from '../vision/landmarker';
+import { LowLightDetector, LumaSampler } from '../vision/lighting';
 import { StartError, type HandSource, type StartErrorKind } from '../vision/source';
 import { EMPTY_PERF, RollingSamples, type PerfStats } from './perf';
 import { drawPreview } from './preview';
 
 export type EngineMode = 'idle' | 'starting' | 'camera' | 'replay';
+
+/** A short-lived message. `undo` offers to undo the action that caused it. */
+export interface Toast {
+  id: number;
+  text: string;
+  undo?: boolean;
+}
+
+/** How long the camera can see no hand before the UI explains what to do. */
+export const HAND_MISSING_MS = 2500;
+/** Toast lifetimes: an Undo offer stays longer, since reaching for it by hand takes a moment. */
+export const TOAST_MS = 4000;
+export const UNDO_TOAST_MS = 10_000;
 
 export interface EngineStatus {
   mode: EngineMode;
@@ -24,6 +38,11 @@ export interface EngineStatus {
   replayFinished: boolean;
   /** Which MediaPipe delegate is running (camera mode only). */
   delegate: Delegate | null;
+  /** Camera mode: no hand seen for HAND_MISSING_MS. */
+  handMissing: boolean;
+  /** Camera mode: the picture is too dark for reliable tracking. */
+  lowLight: boolean;
+  toast: Toast | null;
 }
 
 const INITIAL_STATUS: EngineStatus = {
@@ -34,6 +53,9 @@ const INITIAL_STATUS: EngineStatus = {
   pressed: null,
   replayFinished: false,
   delegate: null,
+  handMissing: false,
+  lowLight: false,
+  toast: null,
 };
 
 /** Factory for the camera source, injectable so tests can stub it. */
@@ -76,13 +98,33 @@ export class WhiteboardEngine {
   private perfTimer: ReturnType<typeof setInterval> | null = null;
   private longTaskObserver: PerformanceObserver | null = null;
 
+  private lastHandAt = 0;
+  private lastLumaAt = 0;
+  private readonly luma = new LumaSampler();
+  private readonly lowLight = new LowLightDetector();
+
+  private toastSeq = 0;
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Board version right after the action a toast offers to undo. */
+  private toastVersion = -1;
+
   constructor(
     private readonly cameraFactory: CameraFactory,
     config: PipelineConfig = DEFAULT_PIPELINE,
   ) {
-    this.store = new BoardStore({ onSave: () => void this.savePng() });
+    this.store = new BoardStore({
+      onSave: () => void this.savePng(),
+      onCleared: (n) => this.showToast(`Cleared ${n} stroke${n === 1 ? '' : 's'}`, true),
+    });
     this.pipeline = new GesturePipeline(config);
     this.air = new AirController(this.store);
+    // An "Undo" offer goes stale as soon as the board changes again: undo would then undo
+    // something else.
+    this.store.subscribe(() => {
+      if (this.status.toast?.undo && this.store.getSnapshot().version !== this.toastVersion) {
+        this.dismissToast();
+      }
+    });
   }
 
   // ---- subscriptions ------------------------------------------------------------------------
@@ -186,10 +228,12 @@ export class WhiteboardEngine {
       this.inference.push(frame.timing.inferenceMs);
       this.pendingFrameTimes.push(frame.timing.frameTime);
     }
-    this.recentFrames.push(performance.now());
+    const now = performance.now();
+    this.recentFrames.push(now);
 
     const a = this.air.air;
     this.setStatus({ phase: out.phase, hovered: a.hovered, pressed: a.pressed });
+    if (this.source?.kind === 'camera') this.checkConditions(now, out.present);
     if (this.preview) {
       drawPreview(this.preview, {
         video: this.source?.video ?? null,
@@ -204,6 +248,47 @@ export class WhiteboardEngine {
     for (const l of this.frameListeners) l(frame);
   };
 
+  /** Camera-only hints: "no hand for a while" and "too dark". */
+  private checkConditions(now: number, handPresent: boolean): void {
+    if (handPresent) this.lastHandAt = now;
+    const video = this.source?.video;
+    let lowLight = this.lowLight.isLow;
+    if (video && now - this.lastLumaAt >= 1000) {
+      this.lastLumaAt = now;
+      const l = this.luma.sample(video);
+      if (l !== null) lowLight = this.lowLight.update(l);
+    }
+    this.setStatus({ handMissing: now - this.lastHandAt > HAND_MISSING_MS, lowLight });
+  }
+
+  // ---- toasts -------------------------------------------------------------------------------
+
+  showToast(text: string, undo = false): void {
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    const id = ++this.toastSeq;
+    this.toastVersion = this.store.getSnapshot().version;
+    this.setStatus({ toast: { id, text, undo } });
+    this.toastTimer = setTimeout(
+      () => {
+        if (this.status.toast?.id === id) this.dismissToast();
+      },
+      undo ? UNDO_TOAST_MS : TOAST_MS,
+    );
+  }
+
+  dismissToast(): void {
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toastTimer = null;
+    this.setStatus({ toast: null });
+  }
+
+  /** The toast's Undo button. */
+  undoToast(): void {
+    if (!this.status.toast?.undo) return;
+    this.dismissToast();
+    this.store.undo();
+  }
+
   // ---- sources ------------------------------------------------------------------------------
 
   async startCamera(): Promise<void> {
@@ -214,6 +299,9 @@ export class WhiteboardEngine {
     try {
       await src.start(this.handleFrame);
       if (this.source !== src) return; // stopped while starting
+      this.lastHandAt = performance.now();
+      this.lastLumaAt = 0;
+      this.lowLight.reset();
       this.setStatus({ mode: 'camera', delegate: src.delegate ?? null });
       this.startPerf();
     } catch (err) {
@@ -261,6 +349,8 @@ export class WhiteboardEngine {
       hovered: null,
       pressed: null,
       delegate: null,
+      handMissing: false,
+      lowLight: false,
     });
   }
 
@@ -294,12 +384,16 @@ export class WhiteboardEngine {
 
   async savePng(): Promise<void> {
     const blob = await toPngBlob(this.store.getSnapshot().strokes, BOARD);
-    downloadBlob(blob, timestampedName('png'));
+    const name = timestampedName('png');
+    downloadBlob(blob, name);
+    this.showToast(`Saved ${name}`);
   }
 
   saveSvg(): void {
     const svg = toSvg(this.store.getSnapshot().strokes, BOARD);
-    downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), timestampedName('svg'));
+    const name = timestampedName('svg');
+    downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), name);
+    this.showToast(`Saved ${name}`);
   }
 
   // ---- performance --------------------------------------------------------------------------
@@ -349,6 +443,7 @@ export class WhiteboardEngine {
 
   dispose(): void {
     this.stop();
+    this.dismissToast();
     cancelAnimationFrame(this.raf);
     this.raf = 0;
   }

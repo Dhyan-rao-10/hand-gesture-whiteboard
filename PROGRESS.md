@@ -11,15 +11,15 @@
 | M1 Vertical slice         | ✅ done                  |
 | M2 Gesture engine         | ✅ done                  |
 | M3 Document model         | ✅ done                  |
-| M4 Hands-free UI          | ⏳ next                  |
-| M5 Performance            | —                        |
+| M4 Hands-free UI          | ✅ done                  |
+| M5 Performance            | ⏳ next                  |
 | M6 Calibration & settings | —                        |
 | M7 E2E + deploy           | —                        |
 | M8 Presentation           | —                        |
 
 ## Next step
 
-M4: hands-free UI polish. Air-hover dwell feedback on toolbar buttons, a confirm-free but undoable Clear with an "Undo" toast, camera-start error states verified with a mocked `getUserMedia`, a "too dark" hint, and accessibility checks (focus order, labels, reduced motion). Then a UI pass in the browser.
+M5: performance. `scripts/bench.ts` (`npm run bench`): jitter and lag of raw vs 1€-filtered pointer on synthetic ground truth, false strokes vs the naive baseline, pipeline cost per frame. Then try worker inference (`moduleWorker: true`, ImageBitmap transfer, main-thread fallback); if it can't be verified without a camera, keep it opt-in and document why.
 
 ## Log
 
@@ -54,6 +54,16 @@ M4: hands-free UI polish. Air-hover dwell feedback on toolbar buttons, a confirm
 - SVG export (`Ctrl+Shift+S`) alongside PNG (`Ctrl+S` / toolbar). PNG uses the board's background colour (fixes the original black-under-"white" export).
 - **Resize bug found in the browser and fixed:** at 768 px the board kept its old pixel width and overflowed, because the grid track's min-content width was pinned by the board. Now `minmax(0, 1fr)` tracks and a shrinkable frame let the board refit. I checked at 768×1024: the board fits, both strokes are preserved, and there is no horizontal overflow.
 
+### M4 Hands-free UI
+
+- Most of M4 landed with M1 (air-clickable toolbar with hover/press states, status pill, camera PiP with ROI box and skeleton, intro card, error card). This milestone added the missing pieces:
+- **Undoable Clear with a toast:** "Cleared N strokes · Undo". The offer is withdrawn as soon as the board changes again (otherwise a late click would undo the wrong thing). Undo toasts stay up 10 s, info toasts ("Saved …png") 4 s. The toolbar Undo button is the hands-free path.
+- **Camera hints:** "No hand in view…" after 2.5 s without a hand, and "too dark" from a 32×24 luma sample once a second with hysteresis (`src/vision/lighting.ts`). Shown at the top of the board, away from the toolbar's air-click targets.
+- **Bug found by the new camera-denied test:** `classifyCameraError` only read `err.name` when `err instanceof Error`. `getUserMedia` rejects with a `DOMException`, which isn't an `Error` subclass in every environment, so a denied permission could show the generic "Something went wrong" message. It now reads `name` from any error-like object. Covered by `camera.test.ts`.
+- Tests: engine (toasts, stale undo offer, auto-hide, typed start errors, no-hand hint), lighting, camera error classification, and App tests for the Clear toast and for the camera-denied card through the real `CameraHandSource` with a mocked `getUserMedia`. 129 tests.
+- `src/fixtures/format.ts`: the JSON session format for recorded landmark sessions (validated decode, compact encoding); used by the M6 recorder.
+- **Browser check:** Clear toast and its Undo, and the denied-camera card with a mocked `getUserMedia`, both verified in the real browser. A live camera loop check (a `canvas.captureStream()` as a fake camera) was **blocked**: the in-app browser pane is hidden while nobody is watching, so `requestAnimationFrame` and `requestVideoFrameCallback` never fire. This moves to M7, using headless Playwright with Chromium's fake camera device.
+
 ## Decisions made along the way
 
 - **Git identity:** this machine has no git user configured. Commits use the name and email from the repo's existing history (`Dhyan-rao-10`), passed per command with `git -c`. No global or repo config was changed. No Claude co-author trailers (per your global instructions).
@@ -63,4 +73,4 @@ M4: hands-free UI polish. Air-hover dwell feedback on toolbar buttons, a confirm
 
 ## Blocked / problems
 
-- None yet.
+- **Live camera loop not yet verified in a real browser (M4):** the in-app browser pane is hidden overnight, which suspends animation-frame and video-frame callbacks. The model itself was verified in M1. Planned workaround: a Playwright e2e test with `--use-fake-device-for-media-stream` (M7).

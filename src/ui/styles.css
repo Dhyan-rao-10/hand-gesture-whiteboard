@@ -415,6 +415,74 @@ button {
   text-align: right;
 }
 
+/* ---- notices (camera hints, toasts) ------------------------------------------------------ */
+
+.notices {
+  position: absolute;
+  left: 50%;
+  top: 2.5%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(560px, 70%);
+  pointer-events: none;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #e2e8f0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: auto;
+  animation: notice-in 160ms ease-out;
+}
+
+.notice-hint {
+  background: rgba(120, 53, 15, 0.92);
+  color: #fef3c7;
+}
+
+.notice-sub {
+  color: #94a3b8;
+}
+
+.notice .link-button {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.notice-close {
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 1.1rem;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.notice-close:hover,
+.notice-close:focus-visible {
+  color: #e2e8f0;
+}
+
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
 /* ---- footer ----------------------------------------------------------------------------- */
 
 .hints {

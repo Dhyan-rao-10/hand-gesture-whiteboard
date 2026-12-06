@@ -28,8 +28,18 @@ export async function openCamera(): Promise<MediaStream> {
   }
 }
 
+function errorField(err: unknown, key: 'name' | 'message'): string {
+  if (typeof err !== 'object' || err === null) return '';
+  const v = (err as Record<string, unknown>)[key];
+  return typeof v === 'string' ? v : '';
+}
+
+/**
+ * Maps a getUserMedia rejection to a typed error. Reads `name` from any error-like object:
+ * getUserMedia rejects with a DOMException, which is not an `Error` subclass everywhere.
+ */
 export function classifyCameraError(err: unknown): StartError {
-  const name = err instanceof Error ? err.name : '';
+  const name = errorField(err, 'name');
   switch (name) {
     case 'NotAllowedError':
     case 'SecurityError':
@@ -41,7 +51,7 @@ export function classifyCameraError(err: unknown): StartError {
     case 'AbortError':
       return new StartError('camera-busy', 'Camera is busy', err);
     default:
-      return new StartError('unknown', err instanceof Error ? err.message : String(err), err);
+      return new StartError('unknown', errorField(err, 'message') || String(err), err);
   }
 }
 

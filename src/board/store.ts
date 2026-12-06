@@ -24,6 +24,8 @@ const MIN_POINT_SPACING = 1.5;
 
 export interface BoardStoreOptions {
   onSave?: () => void;
+  /** Called after Clear removes strokes (so the UI can offer an Undo). */
+  onCleared?: (removed: number) => void;
 }
 
 /**
@@ -218,8 +220,10 @@ export class BoardStore {
   /** Clears the board as a single undoable step. */
   clear(): void {
     this.cancel();
-    if (this.history.present.length === 0) return;
+    const removed = this.history.present.length;
+    if (removed === 0) return;
     this.history.push([]);
     this.changed();
+    this.options.onCleared?.(removed);
   }
 }

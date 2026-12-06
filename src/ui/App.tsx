@@ -6,6 +6,7 @@ import { ReplayHandSource } from '../vision/replaySource';
 import { START_ERROR_HELP } from '../vision/source';
 import { BoardView } from './BoardView';
 import { CameraIcon, PlayIcon, StopIcon } from './icons';
+import { Notices } from './Notices';
 import { PerfHud } from './PerfHud';
 import { StatusPill } from './StatusPill';
 
@@ -182,6 +183,12 @@ export function App() {
               )}
             </div>
           )}
+
+          <Notices
+            status={status}
+            onUndo={() => engine.undoToast()}
+            onDismiss={() => engine.dismissToast()}
+          />
 
           {showHud && <PerfHud perf={perf} delegate={status.delegate} />}
         </BoardView>
