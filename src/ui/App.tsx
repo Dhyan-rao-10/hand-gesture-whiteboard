@@ -38,7 +38,6 @@ export function App() {
   const settings = useSyncExternalStore(engine.settings.subscribe, engine.settings.get);
   const [showSettings, setShowSettings] = useState(params.has('record') || params.has('settings'));
   const snapshot = useSyncExternalStore(engine.store.subscribe, engine.store.getSnapshot);
-  const perf = useSyncExternalStore(engine.subscribePerf, engine.getPerf);
   const [showHud, setShowHud] = useState(params.has('hud'));
   const [dismissedIntro, setDismissedIntro] = useState(false);
 
@@ -262,7 +261,7 @@ export function App() {
           )}
 
           {showHud && (
-            <PerfHud perf={perf} delegate={status.delegate} inference={status.inference} />
+            <PerfHud source={engine} delegate={status.delegate} inference={status.inference} />
           )}
         </BoardView>
       </main>

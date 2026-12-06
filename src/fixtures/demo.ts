@@ -67,15 +67,15 @@ export function buildDemoScenario(seed = 42): Scenario {
     { speed: 500 },
   );
 
-  // A sun: air-click orange, then draw.
+  // A sun: air-click orange, then draw. (Kept clear of the camera preview, top right.)
   clickButton(b, 'color:#ea580c');
-  b.stroke(circle({ x: 1480, y: 250 }, 85), { speed: 700 });
+  b.stroke(circle({ x: 1290, y: 280 }, 85), { speed: 700 });
   for (const a of [0.15, 0.55, 0.95, 1.35]) {
     const dir = { x: Math.cos(a * Math.PI - 0.3), y: -Math.sin(a * Math.PI - 0.3) };
     b.stroke(
       [
-        { x: 1480 + dir.x * 120, y: 250 + dir.y * 120 },
-        { x: 1480 + dir.x * 175, y: 250 + dir.y * 175 },
+        { x: 1290 + dir.x * 120, y: 280 + dir.y * 120 },
+        { x: 1290 + dir.x * 175, y: 280 + dir.y * 175 },
       ],
       { speed: 500 },
     );

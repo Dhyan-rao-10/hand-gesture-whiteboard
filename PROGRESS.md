@@ -15,11 +15,11 @@
 | M5 Performance            | ✅ done                  |
 | M6 Calibration & settings | ✅ done                  |
 | M7 E2E + deploy           | ✅ done                  |
-| M8 Presentation           | ⏳ next                  |
+| M8 Presentation           | ✅ done                  |
 
 ## Next step
 
-M8: presentation. Final README (pitch, live-demo link placeholder, how it works with a diagram, design decisions, measured results, testing, privacy, limitations), `docs/ARCHITECTURE.md`, `docs/TESTING.md` (fixtures, recorder workflow, e2e), and updating `docs/PERFORMANCE.md` with the e2e findings. Then quality time and the Morning summary.
+All milestones are done. Quality pass: re-check every claim in the README against the code and the test output, look for gaps in test coverage, then write the Morning summary at the top of this file and make the final commit.
 
 ## Log
 
@@ -96,6 +96,20 @@ M8: presentation. Final README (pitch, live-demo link placeholder, how it works 
 - CI: an `e2e` job after `check` (installs Chromium, runs `npm run e2e`, uploads the HTML report); the benchmark is written to the job summary. `deploy.yml` builds, tests and publishes `dist/` to GitHub Pages on pushes to `master`/`main`. Action versions (`checkout@v6`, `setup-node@v6`, `upload-artifact@v7`, `configure-pages@v5`, `upload-pages-artifact@v5`, `deploy-pages@v4`) were picked from a web search on 2026-12-07; the YAML parses, but I can't run GitHub Actions from here (see Decisions).
 - Headless numbers (software WebGL, so not representative): ~5 fps, inference p50 ~155 ms, frame→ink p50 ~168 ms (main) / ~178 ms (worker).
 - `npm run e2e`: 11 passed (29 s). Unit tests: 168.
+
+### M8 Presentation
+
+- **README** rewritten from scratch: pitch, CI and licence badges, live-demo links (they work once Pages is enabled), a screenshot of the synthetic demo with the HUD, a features list, a gesture table, a mermaid diagram with five "how it works" points, a measured-results table taken from `npm run bench`, testing, run-locally commands, privacy, limitations and project history. Each claim was checked against the code or a command's output. Wording was narrowed where the evidence was narrower. For example, "tested in Chromium and Edge only" replaced "Firefox should work", and the inference numbers now say they were measured on a still frame with no hand.
+- `docs/ARCHITECTURE.md`: module map and dependency rules, one frame from capture to paint, coordinate spaces, the pinch ratio, the state machine as a mermaid state diagram with a table of what each defence prevents, air-controller rules, inference backends and threading, the engine/React split, the document model, settings, calibration, recording and the session file format.
+- `docs/TESTING.md`: test counts per layer, the synthetic hand, the scenario builder with an example, how to add a scenario, the recorded-session workflow, the e2e setup (no-error fixture, real pixel checks, the fake camera and its limits), a table of bugs the tests found, CI, and **how to record the README GIF** (the README links there).
+- `docs/PERFORMANCE.md`: the headless e2e numbers and a write-up of the latency-measurement bug.
+- `npm run screenshot` (`scripts/screenshot.ts`) regenerates `docs/screenshot.png` from the running dev server.
+- Small fixes found while writing the docs:
+  - The demo's sun was partly hidden under the camera preview, so it moved left.
+  - Replays showed "0.0 ms" inference in the HUD. `inferenceMs` is now optional, and replays show "–".
+  - `App` re-rendered twice a second only to feed the HUD. `PerfHud` now subscribes itself.
+  - `npm run check` now includes the Prettier check, as CI does.
+- `npm run check`: lint, format, typecheck, 168 unit tests and build all pass. `npm run e2e`: 11 passed (30.5 s).
 
 ## Decisions made along the way
 

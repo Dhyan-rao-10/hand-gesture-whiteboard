@@ -45,8 +45,8 @@ export interface HandFrame {
 export interface FrameTiming {
   /** performance.now() when the frame was presented by the camera (best estimate). */
   frameTime: number;
-  /** Time spent inside the landmark model, ms. */
-  inferenceMs: number;
+  /** Time spent inside the landmark model, ms (absent for replays, which run no model). */
+  inferenceMs?: number;
 }
 
 /** Size of the logical board, in board units. */

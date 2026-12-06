@@ -143,6 +143,29 @@ It is **opt-in** for now: it works in Chromium (verified above), but its benefit
 thread while drawing) can only be judged with a real camera. If HUD long tasks are 0 on the main
 thread path at 30 fps, the worker adds a frame of latency for no gain.
 
+### Headless Chromium (the e2e suite)
+
+`tests/camera.spec.ts` runs the whole camera path with Chromium's fake camera device and
+records what it measured as test annotations. Headless Chromium has no GPU and renders WebGL
+in software, so these numbers are **not** a performance result. They are here because they
+explain why the e2e thresholds are loose, and because they caught a measurement bug.
+
+| Headless, fake camera (software WebGL) | Main thread | Worker  |
+| -------------------------------------- | ----------- | ------- |
+| Tracking rate                          | ~5 fps      | ~5 fps  |
+| Inference p50                          | ~155 ms     | ~155 ms |
+| Frame→ink p50                          | ~168 ms     | ~178 ms |
+
+**The latency bug.** The first version of this test showed frame→ink latency of 5 ms next to
+159 ms of main-thread inference, which is impossible: on the main thread, inference runs before
+the frame can be drawn. The HUD measured paint time with the `requestAnimationFrame` timestamp,
+which is the **start** of the rendering frame. The video-frame callback that runs inference
+belongs to the same rendering frame and starts after that timestamp, so the inference time
+vanished from the measurement. Paint time is now `performance.now()` inside the paint callback,
+and the e2e test asserts that frame→ink latency is at least 90% of inference time on the main
+thread, so this can't silently regress. Every frame→ink number measured before that fix was
+wrong. None had been published.
+
 ## 3. Live HUD (`H` key or `?hud`)
 
 | Row               | Meaning                                                                                                 |

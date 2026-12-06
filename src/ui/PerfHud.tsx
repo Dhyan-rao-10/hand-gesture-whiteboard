@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import type { PerfStats } from '../app/perf';
 import type { InferenceMode } from '../vision/inference';
 import type { Delegate } from '../vision/landmarker';
@@ -6,12 +7,14 @@ const ms = (v: number) => (Number.isFinite(v) ? `${v.toFixed(1)} ms` : '–');
 
 /** Live performance numbers (toggle with H or ?hud). See docs/PERFORMANCE.md for what each means. */
 interface Props {
-  perf: PerfStats;
+  /** The engine's perf channel. Subscribed here, not in App, so only the HUD re-renders. */
+  source: { subscribePerf(l: () => void): () => void; getPerf(): PerfStats };
   delegate: Delegate | null;
   inference: InferenceMode | null;
 }
 
-export function PerfHud({ perf, delegate, inference }: Props) {
+export function PerfHud({ source, delegate, inference }: Props) {
+  const perf = useSyncExternalStore(source.subscribePerf, source.getPerf);
   return (
     <dl className="perf-hud" aria-label="Performance statistics" data-testid="perf-hud">
       <dt>Tracking</dt>

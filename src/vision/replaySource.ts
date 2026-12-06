@@ -47,7 +47,7 @@ export class ReplayHandSource implements HandSource {
       while (next < this.frames.length && this.frames[next]!.t - t0 <= elapsed) {
         const f = this.frames[next]!;
         const t = startClock + (f.t - t0);
-        onFrame({ ...f, t, timing: { frameTime: t, inferenceMs: 0 } });
+        onFrame({ ...f, t, timing: { frameTime: t } }); // no model runs: no inference time
         next++;
       }
       if (next >= this.frames.length) {

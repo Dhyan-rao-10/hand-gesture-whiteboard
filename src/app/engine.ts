@@ -268,7 +268,7 @@ export class WhiteboardEngine {
     this.lastFrame = frame;
     this.cursorDirty = true;
     if (frame.timing) {
-      this.inference.push(frame.timing.inferenceMs);
+      if (frame.timing.inferenceMs !== undefined) this.inference.push(frame.timing.inferenceMs);
       this.pendingFrameTimes.push(frame.timing.frameTime);
     }
     const now = performance.now();
