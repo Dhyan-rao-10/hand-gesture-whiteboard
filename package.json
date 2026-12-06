@@ -20,7 +20,7 @@
     "test:watch": "vitest",
     "e2e": "playwright test",
     "bench": "tsx scripts/bench.ts",
-    "fixtures": "tsx scripts/generate-demo.ts",
+    "fixtures": "tsx scripts/fixture-report.ts",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build"
   },
   "dependencies": {

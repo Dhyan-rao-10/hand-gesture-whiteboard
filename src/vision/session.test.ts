@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { runFrames } from './harness';
-import { buildDemoScenario } from './demo';
-import { decodeSession, encodeSession, SessionFormatError } from './format';
+import { runFrames } from '../fixtures/harness';
+import { buildDemoScenario } from '../fixtures/demo';
+import { decodeSession, encodeSession, SessionFormatError } from './session';
 
 describe('session format', () => {
   test('round-trips frames within rounding precision', () => {

@@ -3,16 +3,19 @@ import { downloadBlob, timestampedName, toPngBlob, toSvg } from '../board/export
 import { BoardRenderer, type CursorView } from '../board/renderer';
 import { BoardStore } from '../board/store';
 import type { ToolbarItemId } from '../board/toolbarLayout';
-import { BOARD, DEFAULT_PIPELINE, type PipelineConfig } from '../input/config';
+import { ReachCalibrator } from '../input/calibration';
+import { BOARD } from '../input/config';
 import type { GesturePhase } from '../input/gestureMachine';
 import { GesturePipeline, type PipelineOutput } from '../input/pipeline';
 import type { HandFrame, Vec2 } from '../input/types';
 import type { InferenceMode } from '../vision/inference';
 import type { Delegate } from '../vision/landmarker';
 import { LowLightDetector, LumaSampler } from '../vision/lighting';
+import { encodeSession } from '../vision/session';
 import { StartError, type HandSource, type StartErrorKind } from '../vision/source';
 import { EMPTY_PERF, RollingSamples, type PerfStats } from './perf';
 import { drawPreview } from './preview';
+import { settingsToPipeline, SettingsStore, type Settings } from './settings';
 
 export type EngineMode = 'idle' | 'starting' | 'camera' | 'replay';
 
@@ -28,6 +31,10 @@ export const HAND_MISSING_MS = 2500;
 /** Toast lifetimes: an Undo offer stays longer, since reaching for it by hand takes a moment. */
 export const TOAST_MS = 4000;
 export const UNDO_TOAST_MS = 10_000;
+/** Recordings stop by themselves after this long (about 4 MB of JSON). */
+export const MAX_RECORDING_MS = 120_000;
+
+export type ReplayKind = 'demo' | 'session';
 
 export interface EngineStatus {
   mode: EngineMode;
@@ -37,6 +44,8 @@ export interface EngineStatus {
   pressed: ToolbarItemId | null;
   /** Set when a replay has played to the end (cleared when anything else starts). */
   replayFinished: boolean;
+  /** What is (or was last) replaying. */
+  replayKind: ReplayKind | null;
   /** Which MediaPipe delegate is running (camera mode only). */
   delegate: Delegate | null;
   /** Where inference runs (camera mode only). */
@@ -46,6 +55,10 @@ export interface EngineStatus {
   /** Camera mode: the picture is too dark for reliable tracking. */
   lowLight: boolean;
   toast: Toast | null;
+  /** Reach calibration progress (0–1) while it runs, else null. */
+  calibration: number | null;
+  /** Whole seconds recorded while a recording runs, else null. */
+  recording: number | null;
 }
 
 const INITIAL_STATUS: EngineStatus = {
@@ -55,19 +68,29 @@ const INITIAL_STATUS: EngineStatus = {
   hovered: null,
   pressed: null,
   replayFinished: false,
+  replayKind: null,
   delegate: null,
   inference: null,
   handMissing: false,
   lowLight: false,
   toast: null,
+  calibration: null,
+  recording: null,
 };
 
 /** Factory for the camera source, injectable so tests can stub it. */
-export type CameraFactory = () => HandSource & {
+export type CameraFactory = (settings: Settings) => HandSource & {
   video?: HTMLVideoElement;
   delegate?: Delegate | null;
   inference?: InferenceMode | null;
 };
+
+export interface EngineOptions {
+  /** Persisted settings (default: in-memory only). */
+  settings?: SettingsStore;
+  /** Saves a file (default: browser download). Injectable for tests. */
+  download?: (blob: Blob, name: string) => void;
+}
 
 /**
  * The imperative core of the app, outside React. It owns the input pipeline, the board store,
@@ -78,6 +101,8 @@ export class WhiteboardEngine {
   readonly store: BoardStore;
   readonly pipeline: GesturePipeline;
   readonly air: AirController;
+  readonly settings: SettingsStore;
+  private readonly download: (blob: Blob, name: string) => void;
 
   private renderer: BoardRenderer | null = null;
   private preview: HTMLCanvasElement | null = null;
@@ -113,15 +138,22 @@ export class WhiteboardEngine {
   /** Board version right after the action a toast offers to undo. */
   private toastVersion = -1;
 
+  private calibrator: ReachCalibrator | null = null;
+  private recorded: HandFrame[] | null = null;
+  private recordStart = 0;
+
   constructor(
     private readonly cameraFactory: CameraFactory,
-    config: PipelineConfig = DEFAULT_PIPELINE,
+    options: EngineOptions = {},
   ) {
+    this.settings = options.settings ?? new SettingsStore(null);
+    this.download = options.download ?? downloadBlob;
     this.store = new BoardStore({
       onSave: () => void this.savePng(),
       onCleared: (n) => this.showToast(`Cleared ${n} stroke${n === 1 ? '' : 's'}`, true),
     });
-    this.pipeline = new GesturePipeline(config);
+    this.pipeline = new GesturePipeline(settingsToPipeline(this.settings.get()));
+    this.settings.subscribe(() => this.pipeline.configure(settingsToPipeline(this.settings.get())));
     this.air = new AirController(this.store);
     // An "Undo" offer goes stale as soon as the board changes again: undo would then undo
     // something else.
@@ -223,7 +255,9 @@ export class WhiteboardEngine {
   private handleFrame = (frame: HandFrame): void => {
     const t0 = performance.now();
     const out = this.pipeline.process(frame);
-    this.air.handle(out.pointer, out.phase, out.events);
+    // While calibrating, the hand sweeps around freely: it must not draw or press anything.
+    if (this.calibrator) this.air.handle(null, 'absent', []);
+    else this.air.handle(out.pointer, out.phase, out.events);
     this.pipelineCost.push(performance.now() - t0);
 
     this.lastOutput = out;
@@ -239,6 +273,18 @@ export class WhiteboardEngine {
     const a = this.air.air;
     this.setStatus({ phase: out.phase, hovered: a.hovered, pressed: a.pressed });
     if (this.source?.kind === 'camera') this.checkConditions(now, out.present);
+    if (this.calibrator) this.stepCalibration(frame, now);
+    if (this.recorded) {
+      this.recorded.push({
+        t: frame.t,
+        width: frame.width,
+        height: frame.height,
+        hands: frame.hands,
+      });
+      const elapsed = now - this.recordStart;
+      this.setStatus({ recording: Math.floor(elapsed / 1000) });
+      if (elapsed >= MAX_RECORDING_MS) this.stopRecording();
+    }
     if (this.preview) {
       drawPreview(this.preview, {
         video: this.source?.video ?? null,
@@ -264,6 +310,76 @@ export class WhiteboardEngine {
       if (l !== null) lowLight = this.lowLight.update(l);
     }
     this.setStatus({ handMissing: now - this.lastHandAt > HAND_MISSING_MS, lowLight });
+  }
+
+  // ---- reach calibration --------------------------------------------------------------------
+
+  /** Starts a reach calibration (camera mode only). Returns false if it can't start. */
+  startCalibration(): boolean {
+    if (this.status.mode !== 'camera') return false;
+    this.endGesture();
+    this.calibrator = new ReachCalibrator(performance.now());
+    this.setStatus({ calibration: 0 });
+    return true;
+  }
+
+  cancelCalibration(): void {
+    if (!this.calibrator) return;
+    this.calibrator = null;
+    this.endGesture(false);
+    this.setStatus({ calibration: null });
+  }
+
+  private stepCalibration(frame: HandFrame, now: number): void {
+    const c = this.calibrator!;
+    c.add(frame);
+    if (!c.isDone(now)) {
+      this.setStatus({ calibration: Math.floor(c.progress(now) * 20) / 20 });
+      return;
+    }
+    const roi = c.result(BOARD.width / BOARD.height);
+    this.cancelCalibration();
+    if (roi) {
+      this.settings.update({ roi });
+      this.showToast('Reach calibrated: the board now maps to the area you swept.');
+    } else {
+      this.showToast("Calibration didn't see your hand for long enough. Try again.");
+    }
+  }
+
+  /** Ends any gesture in progress. With `commit` false, a stroke in progress is discarded. */
+  private endGesture(commit = true): void {
+    const t = this.lastFrame ? this.lastFrame.t + 1 : performance.now();
+    const events = this.pipeline.reset(t);
+    if (commit) this.air.handle(null, 'absent', events);
+    else this.store.cancel();
+    this.air.reset();
+    this.cursorDirty = true;
+  }
+
+  // ---- session recording --------------------------------------------------------------------
+
+  /** Starts recording raw landmark frames (camera mode only). */
+  startRecording(): boolean {
+    if (this.status.mode !== 'camera' || this.recorded) return false;
+    this.recorded = [];
+    this.recordStart = performance.now();
+    this.setStatus({ recording: 0 });
+    return true;
+  }
+
+  /** Stops recording and saves the session as JSON. Returns the number of frames saved. */
+  stopRecording(): number {
+    const frames = this.recorded;
+    if (!frames) return 0;
+    this.recorded = null;
+    this.setStatus({ recording: null });
+    if (frames.length === 0) return 0;
+    const name = timestampedName('json', 'hand-session');
+    const json = JSON.stringify(encodeSession(frames));
+    this.download(new Blob([json], { type: 'application/json' }), name);
+    this.showToast(`Saved ${name} (${frames.length} frames)`);
+    return frames.length;
   }
 
   // ---- toasts -------------------------------------------------------------------------------
@@ -298,8 +414,8 @@ export class WhiteboardEngine {
 
   async startCamera(): Promise<void> {
     this.stop();
-    this.setStatus({ mode: 'starting', error: null, replayFinished: false });
-    const src = this.cameraFactory();
+    this.setStatus({ mode: 'starting', error: null, replayFinished: false, replayKind: null });
+    const src = this.cameraFactory(this.settings.get());
     this.source = src;
     try {
       await src.start(this.handleFrame);
@@ -325,7 +441,10 @@ export class WhiteboardEngine {
     }
   }
 
-  async startReplay(source: HandSource, { clearFirst = true } = {}): Promise<void> {
+  async startReplay(
+    source: HandSource,
+    { clearFirst = true, kind = 'demo' }: { clearFirst?: boolean; kind?: ReplayKind } = {},
+  ): Promise<void> {
     this.stop();
     if (clearFirst) this.store.clear();
     this.source = source;
@@ -333,6 +452,7 @@ export class WhiteboardEngine {
       mode: 'replay',
       error: null,
       replayFinished: false,
+      replayKind: kind,
       delegate: null,
       inference: null,
     });
@@ -348,14 +468,12 @@ export class WhiteboardEngine {
   }
 
   stop(): void {
+    this.stopRecording(); // keep what was recorded rather than losing it
+    this.cancelCalibration();
     const src = this.source;
     this.source = null;
     src?.stop();
-    const t = this.lastFrame ? this.lastFrame.t + 1 : performance.now();
-    const events = this.pipeline.reset(t);
-    this.air.handle(null, 'absent', events);
-    this.air.reset();
-    this.cursorDirty = true;
+    this.endGesture();
     this.lastOutput = null;
     this.stopPerf();
     this.setStatus({
@@ -372,10 +490,6 @@ export class WhiteboardEngine {
 
   clearError(): void {
     this.setStatus({ error: null });
-  }
-
-  configure(patch: Partial<PipelineConfig>): void {
-    this.pipeline.configure(patch);
   }
 
   // ---- direct pointer input (mouse / pen / touch) -------------------------------------------
@@ -401,14 +515,14 @@ export class WhiteboardEngine {
   async savePng(): Promise<void> {
     const blob = await toPngBlob(this.store.getSnapshot().strokes, BOARD);
     const name = timestampedName('png');
-    downloadBlob(blob, name);
+    this.download(blob, name);
     this.showToast(`Saved ${name}`);
   }
 
   saveSvg(): void {
     const svg = toSvg(this.store.getSnapshot().strokes, BOARD);
     const name = timestampedName('svg');
-    downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), name);
+    this.download(new Blob([svg], { type: 'image/svg+xml' }), name);
     this.showToast(`Saved ${name}`);
   }
 

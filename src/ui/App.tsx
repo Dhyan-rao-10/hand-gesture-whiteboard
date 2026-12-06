@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { WhiteboardEngine } from '../app/engine';
+import { SettingsStore } from '../app/settings';
 import { PALETTE } from '../board/toolbarLayout';
 import { CameraHandSource } from '../vision/cameraSource';
 import { ReplayHandSource } from '../vision/replaySource';
+import { decodeSession } from '../vision/session';
 import { START_ERROR_HELP } from '../vision/source';
 import { BoardView } from './BoardView';
-import { CameraIcon, PlayIcon, StopIcon } from './icons';
+import { CameraIcon, PlayIcon, SettingsIcon, StopIcon } from './icons';
 import { Notices } from './Notices';
 import { PerfHud } from './PerfHud';
+import { SettingsPanel } from './SettingsPanel';
 import { StatusPill } from './StatusPill';
 
 declare global {
@@ -25,9 +28,15 @@ const params = new URLSearchParams(window.location.search);
 
 export function App() {
   const [engine] = useState(
-    () => new WhiteboardEngine(() => new CameraHandSource({ preferWorker: params.has('worker') })),
+    () =>
+      new WhiteboardEngine(
+        (s) => new CameraHandSource({ preferWorker: s.worker || params.has('worker') }),
+        { settings: new SettingsStore() },
+      ),
   );
   const status = useSyncExternalStore(engine.subscribeStatus, engine.getStatus);
+  const settings = useSyncExternalStore(engine.settings.subscribe, engine.settings.get);
+  const [showSettings, setShowSettings] = useState(params.has('record') || params.has('settings'));
   const snapshot = useSyncExternalStore(engine.store.subscribe, engine.store.getSnapshot);
   const perf = useSyncExternalStore(engine.subscribePerf, engine.getPerf);
   const [showHud, setShowHud] = useState(params.has('hud'));
@@ -43,6 +52,23 @@ export function App() {
   }, [engine]);
 
   const startCamera = useCallback(() => void engine.startCamera(), [engine]);
+
+  const replayFile = useCallback(
+    async (file: File) => {
+      let frames;
+      try {
+        frames = decodeSession(JSON.parse(await file.text()));
+      } catch {
+        engine.showToast(`${file.name} isn't a hand-session recording.`);
+        return;
+      }
+      const src: ReplayHandSource = new ReplayHandSource(frames, {
+        onEnd: () => engine.finishReplay(src),
+      });
+      await engine.startReplay(src, { kind: 'session' });
+    },
+    [engine],
+  );
 
   useEffect(() => {
     window.__whiteboard = {
@@ -78,6 +104,7 @@ export function App() {
       } else if (key === 'p') engine.store.setTool('pen');
       else if (key === 'e') engine.store.setTool('eraser');
       else if (key === 'h') setShowHud((v) => !v);
+      else if (key === 'escape') setShowSettings(false);
       else if (key === '[') engine.store.setSizeIndex(snapshot.sizeIndex - 1);
       else if (key === ']') engine.store.setSizeIndex(snapshot.sizeIndex + 1);
       else if (/^[1-9]$/.test(key)) {
@@ -91,7 +118,11 @@ export function App() {
 
   const live = status.mode === 'camera' || status.mode === 'starting';
   const showIntro =
-    !dismissedIntro && status.mode === 'idle' && snapshot.strokes.length === 0 && !status.error;
+    !dismissedIntro &&
+    status.mode === 'idle' &&
+    snapshot.strokes.length === 0 &&
+    !status.error &&
+    !showSettings;
 
   return (
     <div className="app">
@@ -113,6 +144,17 @@ export function App() {
           )}
           <button type="button" className="btn" onClick={() => void playDemo()}>
             <PlayIcon /> {status.mode === 'replay' ? 'Restart demo' : 'Watch demo'}
+          </button>
+          <button
+            type="button"
+            className={`btn btn-icon${showSettings ? ' is-active' : ''}`}
+            aria-label="Settings"
+            title="Settings"
+            aria-expanded={showSettings}
+            aria-controls="settings-panel"
+            onClick={() => setShowSettings((v) => !v)}
+          >
+            <SettingsIcon />
           </button>
         </div>
       </header>
@@ -169,8 +211,17 @@ export function App() {
 
           {(status.mode === 'replay' || status.replayFinished) && (
             <div className="demo-badge" data-testid="demo-badge">
-              <strong>Synthetic demo.</strong> A simulated hand, driven through the real gesture
-              pipeline.
+              {status.replayKind === 'session' ? (
+                <>
+                  <strong>Recorded session.</strong> Real hand landmarks, replayed through the
+                  gesture pipeline.
+                </>
+              ) : (
+                <>
+                  <strong>Synthetic demo.</strong> A simulated hand, driven through the real gesture
+                  pipeline.
+                </>
+              )}
               {status.replayFinished && (
                 <>
                   {' '}
@@ -190,7 +241,25 @@ export function App() {
             status={status}
             onUndo={() => engine.undoToast()}
             onDismiss={() => engine.dismissToast()}
+            onCancelCalibration={() => engine.cancelCalibration()}
+            onStopRecording={() => engine.stopRecording()}
           />
+
+          {showSettings && (
+            <SettingsPanel
+              settings={settings}
+              status={status}
+              onChange={(patch) => engine.settings.update(patch)}
+              onReset={() => engine.settings.reset()}
+              onCalibrate={() => {
+                if (engine.startCalibration()) setShowSettings(false);
+              }}
+              onRecord={() => engine.startRecording()}
+              onStopRecording={() => engine.stopRecording()}
+              onReplayFile={(f) => void replayFile(f)}
+              onClose={() => setShowSettings(false)}
+            />
+          )}
 
           {showHud && (
             <PerfHud perf={perf} delegate={status.delegate} inference={status.inference} />

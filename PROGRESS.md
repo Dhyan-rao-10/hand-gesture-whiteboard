@@ -13,13 +13,13 @@
 | M3 Document model         | ✅ done                  |
 | M4 Hands-free UI          | ✅ done                  |
 | M5 Performance            | ✅ done                  |
-| M6 Calibration & settings | ⏳ next                  |
-| M7 E2E + deploy           | —                        |
+| M6 Calibration & settings | ✅ done                  |
+| M7 E2E + deploy           | ⏳ next                  |
 | M8 Presentation           | —                        |
 
 ## Next step
 
-M6: calibration and settings. A settings panel (pinch sensitivity, smoothing, worker inference toggle) persisted to localStorage; reach calibration (sweep the hand for 3 s, `fitRoi` to the swept box) persisted too; the recorder (`?record`: record N seconds of landmarks, download as a `hand-session` JSON) and `npm run fixtures` (replays every file in `src/fixtures/recorded/` and prints strokes/false strokes, so you can re-tune on real data).
+M7: Playwright e2e. `playwright.config.ts` (webServer = `vite preview` on a built app; local runs use the installed Edge channel, CI uses bundled Chromium); tests in `tests/`: mouse draw + undo/redo, keyboard shortcuts, demo replay draws 13 strokes with 3 air-clicks, resize keeps ink, camera-denied card (mocked `getUserMedia`), session-file replay, and a live camera run with Chromium's fake camera device (frames flow, the HUD shows numbers, the no-hand hint appears). Then an e2e job in CI and a GitHub Pages deploy workflow.
 
 ## Log
 
@@ -73,6 +73,16 @@ M6: calibration and settings. A settings panel (pinch sensitivity, smoothing, wo
 - **Verified in the real browser:** dev server: the worker loads the model on the GPU delegate in 581 ms, median inference 7.3 ms on a 640×480 frame. Production build (`vite preview`): `?worker` camera start (canvas-stream fake camera) reaches camera mode with GPU in the worker in 872 ms, using the bundled `inference.worker-*.js`.
 - HUD gained an "Inference on" row (GPU/CPU · main/worker).
 - Tests: 8 for the worker backend and backend selection (fake worker: round trip, frame dropping, frame errors, init error, init timeout, fallback). 142 total.
+
+### M6 Calibration & settings
+
+- **Settings** (`src/app/settings.ts`, `SettingsPanel.tsx`, gear button or `?settings`): pinch sensitivity (5 levels, each a pinch-enter/exit pair with the same 0.15 hysteresis band), smoothing (5 levels of 1€ `minCutoff`), worker inference toggle, calibrated region. Level 3 reproduces the tested defaults exactly (asserted). Persisted in localStorage, parsed defensively (corrupt or out-of-range values fall back), applied live to the pipeline.
+- **Reach calibration** (`src/input/calibration.ts`): 5 s sweep; the outer 3% of samples per axis are trimmed so a misdetection can't stretch the region; then `fitRoi`. Drawing and air clicks are suppressed during the sweep. Progress notice with Cancel; the settings panel closes so the board stays visible.
+- **Recorder:** Settings › Record hand session (or `?record`), up to 120 s, saves `hand-session-<date>.json` (landmarks only, no video; format in `src/vision/session.ts`, moved from `src/fixtures/format.ts`). Stopping the camera saves a recording in progress rather than losing it.
+- **Replay a session file** from Settings; the badge says "Recorded session" instead of "Synthetic demo".
+- **Real-data workflow:** `src/fixtures/recorded/` (README explains), `recorded.test.ts` enforces each file's optional `expect: { strokes }`, and `npm run fixtures` prints strokes, expectations and pinch-ratio percentiles per file, with `--enter/--exit/--sensitivity/--smoothing` overrides for re-tuning. Checked with temporary files (one right, one wrong expectation): the report flags ✗ and the test fails, as intended.
+- The settings panel sits on the left so it doesn't cover the camera preview and its pinch meter, which is what you watch while tuning sensitivity.
+- Tests: settings (mapping, parsing, persistence), calibration (centre/off-centre sweeps, outlier rejection, too few samples), engine (calibration end to end, recording to a decodable file, save-on-stop, live reconfiguration), App (settings persist, session file replay and rejection). 166 total.
 
 ## Decisions made along the way
 

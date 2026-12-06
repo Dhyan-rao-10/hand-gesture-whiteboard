@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { SETTINGS_KEY } from '../app/settings';
+import { buildDemoScenario } from '../fixtures/demo';
+import { encodeSession } from '../vision/session';
 import { App } from './App';
 
 // The model loader is the only piece that needs a real browser (WebAssembly + WebGL). The
@@ -28,7 +31,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 function drawWithMouse() {
   const surface = screen.getByTestId('board-surface');
@@ -111,4 +117,38 @@ test('a denied camera permission shows the explanation and recovery options', as
 
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
   expect(screen.queryByTestId('start-error')).toBeNull();
+});
+
+test('settings persist, and reach calibration needs the camera', () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  const panel = screen.getByRole('complementary', { name: 'Settings' });
+  expect(panel).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(/pinch sensitivity/i), { target: { value: '5' } });
+  expect(JSON.parse(localStorage.getItem(SETTINGS_KEY)!)).toMatchObject({ sensitivity: 5 });
+  expect(window.__whiteboard?.engine.pipeline.settings.gesture.pinchEnter).toBeCloseTo(0.38);
+  expect(
+    (screen.getByRole('button', { name: /calibrate reach/i }) as HTMLButtonElement).disabled,
+  ).toBe(true);
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByRole('complementary', { name: 'Settings' })).toBeNull();
+});
+
+test('replays a recorded session file, and rejects files that are not sessions', async () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  const input = screen.getByTestId('session-file') as HTMLInputElement;
+
+  const json = JSON.stringify(encodeSession(buildDemoScenario().frames.slice(0, 30)));
+  fireEvent.change(input, {
+    target: { files: [new File([json], 'clip.json', { type: 'application/json' })] },
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId('demo-badge').textContent).toMatch(/recorded session/i),
+  );
+
+  fireEvent.change(input, { target: { files: [new File(['{}'], 'nope.json')] } });
+  await waitFor(() =>
+    expect(screen.getByTestId('toast').textContent).toMatch(/isn't a hand-session/),
+  );
 });

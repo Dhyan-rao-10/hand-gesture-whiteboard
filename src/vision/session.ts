@@ -12,10 +12,21 @@ export interface SessionFile {
   note?: string;
   width: number;
   height: number;
+  /**
+   * Optional assertions for `src/fixtures/recorded/` (checked by `npm test` and reported by
+   * `npm run fixtures`). Fill in by hand after recording: e.g. a hover-only clip gets
+   * `{ "strokes": 0 }`, a clip where you drew three strokes gets `{ "strokes": 3 }`.
+   */
+  expect?: SessionExpectations;
   frames: {
     t: number;
     hands: { h: 'L' | 'R'; s: number; lm: number[]; w?: number[] }[];
   }[];
+}
+
+export interface SessionExpectations {
+  /** Exact number of strokes the session should produce. */
+  strokes?: number;
 }
 
 const r5 = (v: number) => Math.round(v * 1e5) / 1e5;
@@ -62,6 +73,13 @@ export class SessionFormatError extends Error {
 }
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** Reads the optional `expect` block of a session file (null if absent or malformed). */
+export function sessionExpectations(data: unknown): SessionExpectations | null {
+  const e = (data as Partial<SessionFile> | null)?.expect;
+  if (!e || typeof e !== 'object') return null;
+  return isNum(e.strokes) && e.strokes >= 0 ? { strokes: Math.round(e.strokes) } : null;
+}
 
 /** Validates and decodes a session file. Throws SessionFormatError on malformed input. */
 export function decodeSession(data: unknown): HandFrame[] {
