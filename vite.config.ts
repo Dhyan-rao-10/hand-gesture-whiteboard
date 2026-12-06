@@ -7,9 +7,17 @@ import { defineConfig } from 'vitest/config';
 /**
  * Self-host the MediaPipe Tasks wasm runtime from node_modules so the JS API and the
  * wasm binary can never drift apart (the original app loaded an unpinned CDN path).
- * Only the ES-module variant is shipped: it works on the main thread and in module workers.
+ *
+ * Both loader variants are shipped because each only works in one context. The classic
+ * loader is injected as a <script> on the main thread; the ES-module loader is import()-ed
+ * in module workers. A visitor only downloads the one their context uses.
  */
-const WASM_FILES = ['vision_wasm_module_internal.js', 'vision_wasm_module_internal.wasm'];
+const WASM_FILES = [
+  'vision_wasm_internal.js',
+  'vision_wasm_internal.wasm',
+  'vision_wasm_module_internal.js',
+  'vision_wasm_module_internal.wasm',
+];
 const WASM_SRC = resolve(import.meta.dirname, 'node_modules/@mediapipe/tasks-vision/wasm');
 const WASM_URL_PREFIX = 'mediapipe/wasm/';
 
