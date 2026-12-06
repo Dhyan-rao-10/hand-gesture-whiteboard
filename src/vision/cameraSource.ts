@@ -35,6 +35,8 @@ export class CameraHandSource implements HandSource {
   private stream: MediaStream | null = null;
   private backend: InferenceBackend | null = null;
   private running = false;
+  /** Set by stop(); a start() still in progress notices it and cleans up. */
+  private stopped = false;
   private handle = 0;
   private lastTs = -1;
   private lastVideoTime = -1;
@@ -47,25 +49,40 @@ export class CameraHandSource implements HandSource {
   }
 
   async start(onFrame: (frame: HandFrame) => void): Promise<void> {
+    this.stopped = false;
     // Ask for the camera and load the model in parallel: the permission prompt shows up
-    // while the 7.8 MB model downloads.
-    const [streamResult, modelResult] = await Promise.allSettled([
-      openCamera(),
-      createInferenceBackend({
-        baseUrl: document.baseURI,
-        preferWorker: this.options.preferWorker ?? false,
-      }),
-    ]);
-    if (streamResult.status === 'rejected') {
-      if (modelResult.status === 'fulfilled') modelResult.value.close();
-      throw streamResult.reason;
+    // while the 7.8 MB model downloads. But a camera error is reported at once, without
+    // waiting for the download.
+    const model = createInferenceBackend({
+      baseUrl: document.baseURI,
+      preferWorker: this.options.preferWorker ?? false,
+    });
+    model.catch(() => {}); // handled below; avoids an "unhandled rejection" in the meantime
+    let stream: MediaStream;
+    try {
+      stream = await openCamera();
+    } catch (err) {
+      model.then(
+        (b) => b.close(),
+        () => {},
+      );
+      throw err;
     }
-    this.stream = streamResult.value;
-    if (modelResult.status === 'rejected') {
-      stopStream(this.stream);
-      throw modelResult.reason;
+    let backend: InferenceBackend;
+    try {
+      backend = await model;
+    } catch (err) {
+      stopStream(stream);
+      throw err;
     }
-    this.backend = modelResult.value;
+    if (this.stopped) {
+      // Stopped while starting: release everything instead of leaving the camera on.
+      stopStream(stream);
+      backend.close();
+      return;
+    }
+    this.stream = stream;
+    this.backend = backend;
 
     this.video.srcObject = this.stream;
     try {
@@ -133,6 +150,7 @@ export class CameraHandSource implements HandSource {
   }
 
   stop(): void {
+    this.stopped = true;
     this.running = false;
     if (this.video.cancelVideoFrameCallback) this.video.cancelVideoFrameCallback(this.handle);
     cancelAnimationFrame(this.handle);

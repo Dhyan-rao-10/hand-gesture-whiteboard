@@ -91,6 +91,37 @@ describe('camera start', () => {
     expect(e.getStatus().error).toBeNull();
   });
 
+  test('stopping while the camera is still starting releases it', async () => {
+    let finish!: () => void;
+    const cam = new FakeCamera();
+    cam.start = (onFrame) => {
+      cam.onFrame = onFrame;
+      return new Promise<void>((r) => (finish = r));
+    };
+    const stop = vi.spyOn(cam, 'stop');
+    const e = new WhiteboardEngine(() => cam);
+    const starting = e.startCamera();
+    e.stop();
+    finish();
+    await starting;
+    expect(e.getStatus().mode).toBe('idle');
+    expect(stop).toHaveBeenCalledTimes(2); // once by stop(), once more when start resolved
+    expect(cam.onFrame).toBeNull();
+  });
+
+  test('a start that fails after the user stopped reports nothing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let fail!: (e: Error) => void;
+    const cam = new FakeCamera();
+    cam.start = () => new Promise<void>((_r, reject) => (fail = reject));
+    const e = new WhiteboardEngine(() => cam);
+    const starting = e.startCamera();
+    e.stop();
+    fail(new StartError('camera-denied', 'late denial'));
+    await starting;
+    expect(e.getStatus()).toMatchObject({ mode: 'idle', error: null });
+  });
+
   test('unexpected errors are reported as unknown', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const e = new WhiteboardEngine(() => new FakeCamera(new TypeError('boom')));

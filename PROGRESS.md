@@ -14,12 +14,12 @@
 | M4 Hands-free UI          | ✅ done                  |
 | M5 Performance            | ✅ done                  |
 | M6 Calibration & settings | ✅ done                  |
-| M7 E2E + deploy           | ⏳ next                  |
-| M8 Presentation           | —                        |
+| M7 E2E + deploy           | ✅ done                  |
+| M8 Presentation           | ⏳ next                  |
 
 ## Next step
 
-M7: Playwright e2e. `playwright.config.ts` (webServer = `vite preview` on a built app; local runs use the installed Edge channel, CI uses bundled Chromium); tests in `tests/`: mouse draw + undo/redo, keyboard shortcuts, demo replay draws 13 strokes with 3 air-clicks, resize keeps ink, camera-denied card (mocked `getUserMedia`), session-file replay, and a live camera run with Chromium's fake camera device (frames flow, the HUD shows numbers, the no-hand hint appears). Then an e2e job in CI and a GitHub Pages deploy workflow.
+M8: presentation. Final README (pitch, live-demo link placeholder, how it works with a diagram, design decisions, measured results, testing, privacy, limitations), `docs/ARCHITECTURE.md`, `docs/TESTING.md` (fixtures, recorder workflow, e2e), and updating `docs/PERFORMANCE.md` with the e2e findings. Then quality time and the Morning summary.
 
 ## Log
 
@@ -84,6 +84,19 @@ M7: Playwright e2e. `playwright.config.ts` (webServer = `vite preview` on a buil
 - The settings panel sits on the left so it doesn't cover the camera preview and its pinch meter, which is what you watch while tuning sensitivity.
 - Tests: settings (mapping, parsing, persistence), calibration (centre/off-centre sweeps, outlier rejection, too few samples), engine (calibration end to end, recording to a decodable file, save-on-stop, live reconfiguration), App (settings persist, session file replay and rejection). 166 total.
 
+### M7 E2E + deploy
+
+- `playwright.config.ts`: tests run against the **production build** (`vite build` + `vite preview` on port 4174), so they cover the real bundling of the wasm runtime and the worker. Chromium is launched with a **fake camera device**.
+- `tests/board.spec.ts` (8): accessible names on every button, mouse drawing with real pixel checks on the ink canvas, undo/redo via toolbar and keyboard, the Clear toast's Undo, the eraser, resize keeping ink (aspect and fit checked), the full synthetic demo (13 strokes, 3 hands-free colour changes, Blue pressed at the end), replaying a session file from Settings, settings surviving a reload. An auto fixture fails any test whose page logs an error.
+- `tests/camera.spec.ts` (3): the denied-camera card (shown within 3 s), and **the live camera path end to end** with Chromium's fake camera, main thread and worker. Frames flow through MediaPipe and the pipeline, the no-hand hint appears, and the HUD shows live numbers. **This closes the M4 blocker** (the hidden in-app pane couldn't run animation frames; headless Playwright can).
+- **Three real bugs found while writing these tests:**
+  1. **The HUD's frame→ink latency was wrong** (5 ms reported with 159 ms main-thread inference). It used the `requestAnimationFrame` timestamp, which is the start of the rendering frame and predates the inference that runs in the same frame's video-frame callback. Now it uses `performance.now()` at paint time, and an e2e invariant checks that latency ≥ inference on the main thread.
+  2. **A denied camera waited for the 7.8 MB model download** before showing its error (`Promise.allSettled`). Camera errors now fail fast; a model that finishes loading afterwards is closed.
+  3. **Stopping while the camera was still starting left the camera on** (the engine dropped the source without stopping it). Fixed in both the engine and `CameraHandSource`, with unit tests for both orders of events.
+- CI: an `e2e` job after `check` (installs Chromium, runs `npm run e2e`, uploads the HTML report); the benchmark is written to the job summary. `deploy.yml` builds, tests and publishes `dist/` to GitHub Pages on pushes to `master`/`main`. Action versions (`checkout@v6`, `setup-node@v6`, `upload-artifact@v7`, `configure-pages@v5`, `upload-pages-artifact@v5`, `deploy-pages@v4`) were picked from a web search on 2026-12-07; the YAML parses, but I can't run GitHub Actions from here (see Decisions).
+- Headless numbers (software WebGL, so not representative): ~5 fps, inference p50 ~155 ms, frame→ink p50 ~168 ms (main) / ~178 ms (worker).
+- `npm run e2e`: 11 passed (29 s). Unit tests: 168.
+
 ## Decisions made along the way
 
 - **Git identity:** this machine has no git user configured. Commits use the name and email from the repo's existing history (`Dhyan-rao-10`), passed per command with `git -c`. No global or repo config was changed. No Claude co-author trailers (per your global instructions).
@@ -93,4 +106,5 @@ M7: Playwright e2e. `playwright.config.ts` (webServer = `vite preview` on a buil
 
 ## Blocked / problems
 
-- **Live camera loop not yet verified in a real browser (M4):** the in-app browser pane is hidden overnight, which suspends animation-frame and video-frame callbacks. The model itself was verified in M1. Planned workaround: a Playwright e2e test with `--use-fake-device-for-media-stream` (M7).
+- ~~Live camera loop not verified in a real browser (M4)~~ **Resolved in M7:** headless Playwright with Chromium's fake camera runs the whole camera → MediaPipe → pipeline path (main thread and worker).
+- **GitHub Actions workflows can't be run from here** (no pushing, by your rule). They parse as YAML and use documented actions, but their first real run will be after you push.

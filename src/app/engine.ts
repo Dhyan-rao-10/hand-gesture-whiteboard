@@ -220,7 +220,7 @@ export class WhiteboardEngine {
 
   private startLoop(): void {
     if (this.raf) return;
-    const tick = (now: number) => {
+    const tick = () => {
       this.raf = requestAnimationFrame(tick);
       const r = this.renderer;
       if (!r) return;
@@ -230,8 +230,12 @@ export class WhiteboardEngine {
         this.cursorDirty = false;
         r.renderLive(this.store.liveStroke, this.cursorView());
       }
-      // Frame → ink latency: every frame processed since the last paint becomes visible now.
-      for (const ft of this.pendingFrameTimes) this.latency.push(now - ft);
+      // Frame → ink latency: every frame processed since the last paint becomes visible with
+      // this one. Measured with performance.now(), not the rAF timestamp: that is the start of
+      // the rendering frame, which can predate a main-thread inference run in the same frame's
+      // video-frame callback (the e2e suite caught this: 5 ms "latency" for 159 ms inference).
+      const paintedAt = performance.now();
+      for (const ft of this.pendingFrameTimes) this.latency.push(paintedAt - ft);
       this.pendingFrameTimes = [];
     };
     this.raf = requestAnimationFrame(tick);
@@ -419,7 +423,10 @@ export class WhiteboardEngine {
     this.source = src;
     try {
       await src.start(this.handleFrame);
-      if (this.source !== src) return; // stopped while starting
+      if (this.source !== src) {
+        src.stop(); // stopped or restarted while starting: make sure the camera is released
+        return;
+      }
       this.lastHandAt = performance.now();
       this.lastLumaAt = 0;
       this.lowLight.reset();
@@ -430,8 +437,9 @@ export class WhiteboardEngine {
       });
       this.startPerf();
     } catch (err) {
-      if (this.source === src) this.source = null;
       src.stop();
+      if (this.source !== src) return; // superseded by a stop or restart: nothing to report
+      this.source = null;
       const e =
         err instanceof StartError
           ? err
