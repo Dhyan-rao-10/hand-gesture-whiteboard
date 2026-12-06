@@ -66,6 +66,10 @@ export function App() {
       } else if (mod && key === 'y') {
         e.preventDefault();
         engine.store.redo();
+      } else if (mod && key === 's') {
+        e.preventDefault();
+        if (e.shiftKey) engine.saveSvg();
+        else void engine.savePng();
       } else if (mod || e.altKey) {
         return;
       } else if (key === 'p') engine.store.setTool('pen');
@@ -195,6 +199,9 @@ export function App() {
         </span>
         <span>
           <kbd>P</kbd>/<kbd>E</kbd> pen/eraser
+        </span>
+        <span>
+          <kbd>Ctrl</kbd>+<kbd>S</kbd> PNG · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> SVG
         </span>
         <span>
           <kbd>H</kbd> perf HUD

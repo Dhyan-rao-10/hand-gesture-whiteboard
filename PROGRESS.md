@@ -10,8 +10,8 @@
 | M0 Scaffold               | ✅ done                  |
 | M1 Vertical slice         | ✅ done                  |
 | M2 Gesture engine         | ✅ done                  |
-| M3 Document model         | ⏳ next                  |
-| M4 Hands-free UI          | —                        |
+| M3 Document model         | ✅ done                  |
+| M4 Hands-free UI          | ⏳ next                  |
 | M5 Performance            | —                        |
 | M6 Calibration & settings | —                        |
 | M7 E2E + deploy           | —                        |
@@ -19,7 +19,7 @@
 
 ## Next step
 
-M3: unit tests for the document model (history limits, store begin/extend/end, eraser hit-testing incl. width, clear/undo, tool activation), path building and SVG export. Add SVG export to the UI (keyboard shortcut or long-press of Save) and check resize-safety in the browser.
+M4: hands-free UI polish. Air-hover dwell feedback on toolbar buttons, a confirm-free but undoable Clear with an "Undo" toast, camera-start error states verified with a mocked `getUserMedia`, a "too dark" hint, and accessibility checks (focus order, labels, reduced motion). Then a UI pass in the browser.
 
 ## Log
 
@@ -47,6 +47,12 @@ M3: unit tests for the document model (history limits, store begin/extend/end, e
 - `gestureMachine.test.ts` (15 tests): every transition, hysteresis band, press/release debounce, tail trimming, loss grace, and a property test (50 random 300-frame sequences: downs and ups always balanced, no moves outside a stroke).
 - `scenarios.test.ts` (25 tests): 10 s of hover jitter → 0 strokes; 20 s of borderline hover at ratio 0.40 → 0 strokes (naive detector: >5); glitches mid-stroke (1–2 frames misread open, 3–5 frames lost) → still 1 stroke (naive: 2); long loss ends the stroke without a jump; release hook trimmed; invariance (left hand, 0.6×/1.6× scale, ±30° roll, 45° tilt, 16:9 camera, 2.5 px noise); air-click, slide-off cancel, strokes passing over the toolbar, eraser + undo; the demo session (13 strokes, 3 colour changes).
 - Fixed a fixture bug found by the tests: `stroke()` ended right after release, so the 80 ms release confirmation never happened before the harness reset the machine. It now settles for 150 ms.
+
+### M3 Document model
+
+- Tests: `store.test.ts` (history limits, commit, point spacing, live stroke doesn't notify React, cancel, immutable snapshots, eraser as one undoable step, live hiding while erasing, radius + width reach, no-op erase, undoable clear, toolbar routing, tool switch mid-stroke, size clamp) and `geometry.test.ts` (segment distances, eraser hit-testing incl. fast swipes and dots, path commands, SVG and canvas tracing agree, SVG export and escaping, toolbar layout has unambiguous hit areas). 105 tests total.
+- SVG export (`Ctrl+Shift+S`) alongside PNG (`Ctrl+S` / toolbar). PNG uses the board's background colour (fixes the original black-under-"white" export).
+- **Resize bug found in the browser and fixed:** at 768 px the board kept its old pixel width and overflowed, because the grid track's min-content width was pinned by the board. Now `minmax(0, 1fr)` tracks and a shrinkable frame let the board refit. I checked at 768×1024: the board fits, both strokes are preserved, and there is no horizontal overflow.
 
 ## Decisions made along the way
 

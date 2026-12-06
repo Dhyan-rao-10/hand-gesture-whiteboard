@@ -1,5 +1,5 @@
 import { AirController } from '../board/airController';
-import { downloadBlob, timestampedName, toPngBlob } from '../board/export';
+import { downloadBlob, timestampedName, toPngBlob, toSvg } from '../board/export';
 import { BoardRenderer, type CursorView } from '../board/renderer';
 import { BoardStore } from '../board/store';
 import type { ToolbarItemId } from '../board/toolbarLayout';
@@ -295,6 +295,11 @@ export class WhiteboardEngine {
   async savePng(): Promise<void> {
     const blob = await toPngBlob(this.store.getSnapshot().strokes, BOARD);
     downloadBlob(blob, timestampedName('png'));
+  }
+
+  saveSvg(): void {
+    const svg = toSvg(this.store.getSnapshot().strokes, BOARD);
+    downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), timestampedName('svg'));
   }
 
   // ---- performance --------------------------------------------------------------------------
