@@ -12,14 +12,14 @@
 | M2 Gesture engine         | ✅ done                  |
 | M3 Document model         | ✅ done                  |
 | M4 Hands-free UI          | ✅ done                  |
-| M5 Performance            | ⏳ next                  |
-| M6 Calibration & settings | —                        |
+| M5 Performance            | ✅ done                  |
+| M6 Calibration & settings | ⏳ next                  |
 | M7 E2E + deploy           | —                        |
 | M8 Presentation           | —                        |
 
 ## Next step
 
-M5: performance. `scripts/bench.ts` (`npm run bench`): jitter and lag of raw vs 1€-filtered pointer on synthetic ground truth, false strokes vs the naive baseline, pipeline cost per frame. Then try worker inference (`moduleWorker: true`, ImageBitmap transfer, main-thread fallback); if it can't be verified without a camera, keep it opt-in and document why.
+M6: calibration and settings. A settings panel (pinch sensitivity, smoothing, worker inference toggle) persisted to localStorage; reach calibration (sweep the hand for 3 s, `fitRoi` to the swept box) persisted too; the recorder (`?record`: record N seconds of landmarks, download as a `hand-session` JSON) and `npm run fixtures` (replays every file in `src/fixtures/recorded/` and prints strokes/false strokes, so you can re-tune on real data).
 
 ## Log
 
@@ -38,7 +38,7 @@ M5: performance. `scripts/bench.ts` (`npm run bench`): jitter and lag of raw vs 
 - `src/vision/`: one `getUserMedia` stream with typed errors, HandLandmarker (GPU, then CPU fallback) driven by `requestVideoFrameCallback`, and `ReplayHandSource`.
 - `src/fixtures/`: deterministic synthetic hand (21 image + world landmarks; pose, scale, roll, tilt, handedness, noise), `ScenarioBuilder`, and the scripted demo (`?demo`).
 - `src/app/engine.ts`: wires everything outside React; rAF render loop; perf stats. UI: top bar, status pill, intro card, error card, demo badge, camera PiP with ROI box, skeleton and pinch meter; perf HUD (H).
-- **Verified in a real browser (Edge via the in-app pane, dev server):** the demo draws 13 strokes and makes 3 air-clicked colour changes. The real MediaPipe path loads on the main thread with the GPU delegate: model load 766 ms, median inference 6.4 ms on a blank 640×480 frame on this machine (a gaming laptop, so not representative of a mid-range target).
+- **Verified in a real browser (Edge via the in-app pane, dev server):** the demo draws 13 strokes and makes 3 air-clicked colour changes. The real MediaPipe path loads on the main thread with the GPU delegate: model load 766 ms, median inference 6.4 ms on a blank 640×480 frame on this machine (a fast laptop (Ryzen 7 7840HS, Radeon 780M integrated GPU), so not representative of a mid-range target).
 - Tests: 38 passing (One-Euro, geometry invariance, mapping, App component with mouse drawing + undo/redo).
 
 ### M2 Gesture engine
@@ -63,6 +63,16 @@ M5: performance. `scripts/bench.ts` (`npm run bench`): jitter and lag of raw vs 
 - Tests: engine (toasts, stale undo offer, auto-hide, typed start errors, no-hand hint), lighting, camera error classification, and App tests for the Clear toast and for the camera-denied card through the real `CameraHandSource` with a mocked `getUserMedia`. 129 tests.
 - `src/fixtures/format.ts`: the JSON session format for recorded landmark sessions (validated decode, compact encoding); used by the M6 recorder.
 - **Browser check:** Clear toast and its Undo, and the denied-camera card with a mocked `getUserMedia`, both verified in the real browser. A live camera loop check (a `canvas.captureStream()` as a fake camera) was **blocked**: the in-app browser pane is hidden while nobody is watching, so `requestAnimationFrame` and `requestVideoFrameCallback` never fire. This moves to M7, using headless Playwright with Chromium's fake camera device.
+
+### M5 Performance
+
+- `npm run bench` (`scripts/bench.ts`, metric functions in `src/fixtures/metrics.ts` with tests): jitter at rest, lag (cross-correlation) and tracking error while moving, a 1€ tuning sweep, false strokes per minute while hovering and strokes per intended stroke under glitches (both against the naive baseline), and per-frame compute cost. Results are in `docs/PERFORMANCE.md`.
+- **Bench bug caught before it misled anything:** the first lag table showed identical numbers at every speed, because the circle was built from segments shorter than one frame of travel, so `path()` emitted one frame per segment whatever the speed. Added `ScenarioBuilder.follow()` (time-parametrised paths).
+- **Retuned the 1€ filter from the data:** `minCutoff 0.5, beta 0.01` beats the first guess (1.2 / 0.004) on jitter _and_ lag at every speed tested (PLAN A11). All tests still pass.
+- **Worker inference** (`src/vision/inference.ts`, `inference.worker.ts`): an `InferenceBackend` interface with main-thread and module-worker implementations; ImageBitmap transfer; frames dropped (not queued) while one is in flight; 30 s init timeout; automatic fallback to the main thread. Opt-in via `?worker` (PLAN A12). Separate `tsconfig.worker.json` (WebWorker lib) in `npm run typecheck`.
+- **Verified in the real browser:** dev server: the worker loads the model on the GPU delegate in 581 ms, median inference 7.3 ms on a 640×480 frame. Production build (`vite preview`): `?worker` camera start (canvas-stream fake camera) reaches camera mode with GPU in the worker in 872 ms, using the bundled `inference.worker-*.js`.
+- HUD gained an "Inference on" row (GPU/CPU · main/worker).
+- Tests: 8 for the worker backend and backend selection (fake worker: round trip, frame dropping, frame errors, init error, init timeout, fallback). 142 total.
 
 ## Decisions made along the way
 

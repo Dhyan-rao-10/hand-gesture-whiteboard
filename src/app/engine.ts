@@ -7,6 +7,7 @@ import { BOARD, DEFAULT_PIPELINE, type PipelineConfig } from '../input/config';
 import type { GesturePhase } from '../input/gestureMachine';
 import { GesturePipeline, type PipelineOutput } from '../input/pipeline';
 import type { HandFrame, Vec2 } from '../input/types';
+import type { InferenceMode } from '../vision/inference';
 import type { Delegate } from '../vision/landmarker';
 import { LowLightDetector, LumaSampler } from '../vision/lighting';
 import { StartError, type HandSource, type StartErrorKind } from '../vision/source';
@@ -38,6 +39,8 @@ export interface EngineStatus {
   replayFinished: boolean;
   /** Which MediaPipe delegate is running (camera mode only). */
   delegate: Delegate | null;
+  /** Where inference runs (camera mode only). */
+  inference: InferenceMode | null;
   /** Camera mode: no hand seen for HAND_MISSING_MS. */
   handMissing: boolean;
   /** Camera mode: the picture is too dark for reliable tracking. */
@@ -53,6 +56,7 @@ const INITIAL_STATUS: EngineStatus = {
   pressed: null,
   replayFinished: false,
   delegate: null,
+  inference: null,
   handMissing: false,
   lowLight: false,
   toast: null,
@@ -62,6 +66,7 @@ const INITIAL_STATUS: EngineStatus = {
 export type CameraFactory = () => HandSource & {
   video?: HTMLVideoElement;
   delegate?: Delegate | null;
+  inference?: InferenceMode | null;
 };
 
 /**
@@ -302,7 +307,11 @@ export class WhiteboardEngine {
       this.lastHandAt = performance.now();
       this.lastLumaAt = 0;
       this.lowLight.reset();
-      this.setStatus({ mode: 'camera', delegate: src.delegate ?? null });
+      this.setStatus({
+        mode: 'camera',
+        delegate: src.delegate ?? null,
+        inference: src.inference ?? null,
+      });
       this.startPerf();
     } catch (err) {
       if (this.source === src) this.source = null;
@@ -320,7 +329,13 @@ export class WhiteboardEngine {
     this.stop();
     if (clearFirst) this.store.clear();
     this.source = source;
-    this.setStatus({ mode: 'replay', error: null, replayFinished: false, delegate: null });
+    this.setStatus({
+      mode: 'replay',
+      error: null,
+      replayFinished: false,
+      delegate: null,
+      inference: null,
+    });
     this.startPerf();
     await source.start(this.handleFrame);
   }
@@ -349,6 +364,7 @@ export class WhiteboardEngine {
       hovered: null,
       pressed: null,
       delegate: null,
+      inference: null,
       handMissing: false,
       lowLight: false,
     });

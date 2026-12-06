@@ -24,7 +24,9 @@ declare global {
 const params = new URLSearchParams(window.location.search);
 
 export function App() {
-  const [engine] = useState(() => new WhiteboardEngine(() => new CameraHandSource()));
+  const [engine] = useState(
+    () => new WhiteboardEngine(() => new CameraHandSource({ preferWorker: params.has('worker') })),
+  );
   const status = useSyncExternalStore(engine.subscribeStatus, engine.getStatus);
   const snapshot = useSyncExternalStore(engine.store.subscribe, engine.store.getSnapshot);
   const perf = useSyncExternalStore(engine.subscribePerf, engine.getPerf);
@@ -190,7 +192,9 @@ export function App() {
             onDismiss={() => engine.dismissToast()}
           />
 
-          {showHud && <PerfHud perf={perf} delegate={status.delegate} />}
+          {showHud && (
+            <PerfHud perf={perf} delegate={status.delegate} inference={status.inference} />
+          )}
         </BoardView>
       </main>
 

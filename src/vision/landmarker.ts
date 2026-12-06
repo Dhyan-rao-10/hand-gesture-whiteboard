@@ -25,7 +25,6 @@ export interface LandmarkerOptions {
    * thread needs the classic loader, which MediaPipe injects as a <script>.
    */
   moduleWorker?: boolean;
-  canvas?: OffscreenCanvas | HTMLCanvasElement;
   preferDelegate?: Delegate;
 }
 
@@ -59,7 +58,6 @@ export async function createHandLandmarker(
         minHandDetectionConfidence: 0.5,
         minHandPresenceConfidence: 0.5,
         minTrackingConfidence: 0.5,
-        ...(opts.canvas ? { canvas: opts.canvas } : {}),
       });
       return { landmarker, delegate };
     } catch (err) {

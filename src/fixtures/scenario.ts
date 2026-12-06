@@ -166,6 +166,16 @@ export class ScenarioBuilder {
     return this;
   }
 
+  /** Follows a parametric path `at(ms since start)` for `ms`, one sample per frame. */
+  follow(at: (ms: number) => Vec2, ms: number): this {
+    const n = Math.max(1, Math.round(ms / this.dt));
+    for (let i = 1; i <= n; i++) {
+      this.point = at(i * this.dt);
+      this.emit(true);
+    }
+    return this;
+  }
+
   /** Convenience: move to the first point, pinch, trace the polyline, release, settle. */
   stroke(points: readonly Vec2[], { speed = 700, closed = 1 } = {}): this {
     const [first, ...rest] = points;

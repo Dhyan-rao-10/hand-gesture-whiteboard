@@ -32,6 +32,8 @@ If any of these are wrong, see **Decisions for me** at the end.
 - **A8.** **Marker look over pressure look:** strokes are constant-width, round-capped and smoothed (midpoint quadratic curves) rather than pressure-simulated (e.g. `perfect-freehand`). A whiteboard marker is constant-width, and it keeps the renderer explainable and dependency-free.
 - **A9.** **A fixed 16:9 logical board** (1920×1080 units) that is letterboxed in the window. Resizing then only rescales, never re-flows or wipes the drawing.
 - **A10.** **Self-host the MediaPipe wasm** from `node_modules` at build time (versions can never drift). The `.task` model is fetched from Google's versioned storage URL (`float16/1`).
+- **A11.** _(added during M5)_ **1€ defaults changed to `minCutoff 0.5, beta 0.01`** from the first guess (1.2 / 0.004), because `npm run bench` showed the old values were dominated: less jitter at rest _and_ less lag at every speed. Tuned on synthetic noise, so re-check on real recordings (see `docs/PERFORMANCE.md`).
+- **A12.** _(added during M5)_ **Worker inference is opt-in** (`?worker`, later a setting). It works in Chromium with the GPU delegate, but whether it beats the main thread can only be judged with a real camera.
 
 ---
 

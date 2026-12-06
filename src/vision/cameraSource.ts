@@ -1,7 +1,12 @@
-import type { HandLandmarker } from '@mediapipe/tasks-vision';
 import type { HandFrame } from '../input/types';
 import { openCamera, stopStream } from './camera';
-import { createHandLandmarker, toObservations, type Delegate } from './landmarker';
+import {
+  createInferenceBackend,
+  type DetectResult,
+  type InferenceBackend,
+  type InferenceMode,
+} from './inference';
+import type { Delegate } from './landmarker';
 import { StartError, type HandSource } from './source';
 
 type FrameCallbackVideo = HTMLVideoElement & {
@@ -11,8 +16,13 @@ type FrameCallbackVideo = HTMLVideoElement & {
   cancelVideoFrameCallback?: (id: number) => void;
 };
 
+export interface CameraSourceOptions {
+  /** Run inference in a Web Worker (falls back to the main thread if that fails). */
+  preferWorker?: boolean;
+}
+
 /**
- * Live camera → MediaPipe HandLandmarker on the main thread.
+ * Live camera → MediaPipe HandLandmarker (main thread, or a worker when asked for).
  *
  * Frames are pulled with requestVideoFrameCallback where available: it fires once per new
  * camera frame and reports when the frame was captured, which is the start point of the
@@ -22,15 +32,14 @@ type FrameCallbackVideo = HTMLVideoElement & {
 export class CameraHandSource implements HandSource {
   readonly kind = 'camera' as const;
   readonly video: FrameCallbackVideo;
-  delegate: Delegate | null = null;
   private stream: MediaStream | null = null;
-  private landmarker: HandLandmarker | null = null;
+  private backend: InferenceBackend | null = null;
   private running = false;
   private handle = 0;
   private lastTs = -1;
   private lastVideoTime = -1;
 
-  constructor() {
+  constructor(private readonly options: CameraSourceOptions = {}) {
     this.video = document.createElement('video');
     this.video.muted = true;
     this.video.playsInline = true;
@@ -42,10 +51,13 @@ export class CameraHandSource implements HandSource {
     // while the 7.8 MB model downloads.
     const [streamResult, modelResult] = await Promise.allSettled([
       openCamera(),
-      createHandLandmarker({ baseUrl: document.baseURI }),
+      createInferenceBackend({
+        baseUrl: document.baseURI,
+        preferWorker: this.options.preferWorker ?? false,
+      }),
     ]);
     if (streamResult.status === 'rejected') {
-      if (modelResult.status === 'fulfilled') modelResult.value.landmarker.close();
+      if (modelResult.status === 'fulfilled') modelResult.value.close();
       throw streamResult.reason;
     }
     this.stream = streamResult.value;
@@ -53,8 +65,7 @@ export class CameraHandSource implements HandSource {
       stopStream(this.stream);
       throw modelResult.reason;
     }
-    this.landmarker = modelResult.value.landmarker;
-    this.delegate = modelResult.value.delegate;
+    this.backend = modelResult.value;
 
     this.video.srcObject = this.stream;
     try {
@@ -65,6 +76,14 @@ export class CameraHandSource implements HandSource {
     }
     this.running = true;
     this.schedule(onFrame);
+  }
+
+  get delegate(): Delegate | null {
+    return this.backend?.delegate ?? null;
+  }
+
+  get inference(): InferenceMode | null {
+    return this.backend?.mode ?? null;
   }
 
   private schedule(onFrame: (frame: HandFrame) => void): void {
@@ -87,22 +106,30 @@ export class CameraHandSource implements HandSource {
   }
 
   private process(frameTime: number, onFrame: (frame: HandFrame) => void): void {
-    const lm = this.landmarker;
+    const backend = this.backend;
     const v = this.video;
-    if (!lm || !this.running || v.readyState < 2 || !v.videoWidth) return;
+    if (!backend || !this.running || v.readyState < 2 || !v.videoWidth) return;
     // MediaPipe requires strictly increasing timestamps.
     const ts = Math.max(frameTime, this.lastTs + 1);
+    const { videoWidth: width, videoHeight: height } = v;
+    const result = backend.detect(v, ts);
+    if (result === null) return; // still busy with the previous frame: drop this one
     this.lastTs = ts;
-    const t0 = performance.now();
-    const res = lm.detectForVideo(v, ts);
-    const inferenceMs = performance.now() - t0;
-    onFrame({
-      t: ts,
-      width: v.videoWidth,
-      height: v.videoHeight,
-      hands: toObservations(res),
-      timing: { frameTime, inferenceMs },
-    });
+    const emit = (r: DetectResult) => {
+      if (!this.running || this.backend !== backend) return;
+      onFrame({
+        t: ts,
+        width,
+        height,
+        hands: r.hands,
+        timing: { frameTime, inferenceMs: r.inferenceMs },
+      });
+    };
+    if (result instanceof Promise) {
+      result.then(emit, (err: unknown) => console.warn('Hand detection failed for a frame', err));
+    } else {
+      emit(result);
+    }
   }
 
   stop(): void {
@@ -112,7 +139,7 @@ export class CameraHandSource implements HandSource {
     stopStream(this.stream);
     this.stream = null;
     this.video.srcObject = null;
-    this.landmarker?.close();
-    this.landmarker = null;
+    this.backend?.close();
+    this.backend = null;
   }
 }

@@ -1,10 +1,17 @@
 import type { PerfStats } from '../app/perf';
+import type { InferenceMode } from '../vision/inference';
 import type { Delegate } from '../vision/landmarker';
 
 const ms = (v: number) => (Number.isFinite(v) ? `${v.toFixed(1)} ms` : '–');
 
 /** Live performance numbers (toggle with H or ?hud). See docs/PERFORMANCE.md for what each means. */
-export function PerfHud({ perf, delegate }: { perf: PerfStats; delegate: Delegate | null }) {
+interface Props {
+  perf: PerfStats;
+  delegate: Delegate | null;
+  inference: InferenceMode | null;
+}
+
+export function PerfHud({ perf, delegate, inference }: Props) {
   return (
     <dl className="perf-hud" aria-label="Performance statistics" data-testid="perf-hud">
       <dt>Tracking</dt>
@@ -21,8 +28,10 @@ export function PerfHud({ perf, delegate }: { perf: PerfStats; delegate: Delegat
       <dd>{ms(perf.pipelineP95)}</dd>
       <dt>Long tasks (5 s)</dt>
       <dd>{perf.longTasks}</dd>
-      <dt>Delegate</dt>
-      <dd>{delegate ?? '–'}</dd>
+      <dt>Inference on</dt>
+      <dd>
+        {delegate ? `${delegate} · ${inference === 'worker' ? 'worker' : 'main thread'}` : '–'}
+      </dd>
     </dl>
   );
 }

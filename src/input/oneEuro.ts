@@ -19,7 +19,13 @@ export interface OneEuroParams {
   dCutoff: number;
 }
 
-export const DEFAULT_ONE_EURO: OneEuroParams = { minCutoff: 1.2, beta: 0.004, dCutoff: 1.0 };
+/**
+ * Tuned with `npm run bench` (the 1€ paper's procedure on synthetic ground truth): compared
+ * with the first guess (1.2 / 0.004), this has less jitter at rest *and* less lag at every
+ * speed from 60 to 1500 units/s. Units are board units (1920 wide). Re-check on real
+ * recordings: synthetic noise is white, MediaPipe's isn't.
+ */
+export const DEFAULT_ONE_EURO: OneEuroParams = { minCutoff: 0.5, beta: 0.01, dCutoff: 1.0 };
 
 /** Smoothing factor of a first-order low-pass filter for a cutoff (Hz) and a time step (s). */
 export function smoothingFactor(cutoffHz: number, dtSeconds: number): number {
