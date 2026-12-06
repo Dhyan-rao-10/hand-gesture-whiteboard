@@ -6,7 +6,7 @@
 > 2. **Direction:** keep the idea but rebuild it as a **hands-free whiteboard on top of a tested, measured gesture-input pipeline** (1€ filtering, a hysteresis state machine, scale-invariant pinch, calibrated camera-to-board mapping, inference off the main thread). Recorded landmark sessions drive the CI tests and a no-webcam live demo.
 > 3. **Why:** none of the comparable repos I inspected has tests, CI or measured latency or false-trigger numbers. That engineering layer is what separates this from the tutorial clones, and it is what you can talk about in an interview. The scope is finishable.
 > 4. **Not chosen:** a presenter-annotation pivot (more surface area, more risk) and abandoning the project (the idea is sound; the execution is the problem).
-> 5. **Time:** about 45–50 focused hours (≈ 6 weeks at 8 h/week). Most of the build was started overnight on the local `overhaul` branch (see PROGRESS.md).
+> 5. **Time:** about 45–50 focused hours (≈ 6 weeks at 8 h/week) if you built it yourself. Milestones M0–M8 were built overnight on the local `overhaul` branch. The stretch goals S1–S2 were not. See PROGRESS.md, and §3.8 for where the build differs from this plan.
 
 ---
 
@@ -350,6 +350,23 @@ Time estimate for you (if building from scratch at your pace): M0 3 h · M1 8 h 
 | Synthetic demo looks "fake"                                               | Medium     | Label it; replace with a real recording (one command).                                            |
 | External model URL changes                                                | Low        | Versioned URL (`/float16/1/`); option to self-host the `.task` in `public/`.                      |
 | Time                                                                      | Medium     | The cut list above; M0–M4 + M7–M8 already make a pinnable project.                                |
+
+### 3.8 Where the build differs from this plan
+
+The plan above is left as it was written. These are the places where the code ended up different, and why:
+
+| Plan said                                         | Built                                                                                          | Why                                                                                                                       |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| 1€ defaults from the paper's procedure            | `minCutoff 0.5, beta 0.01` (A11)                                                               | The benchmark showed the first guess (1.2 / 0.004) had more jitter **and** more lag.                                      |
+| Inference in a Web Worker, main-thread fallback   | Main thread by default; worker opt-in (A12)                                                    | The worker works in Chromium, but whether it helps can only be judged with a real camera.                                 |
+| Press debounce "≥ 2 frames / 40 ms"               | 30 ms                                                                                          | At 30 fps the second pinched frame arrives after 33 ms, so 30 ms confirms on exactly 2 frames. 40 ms would have needed 3. |
+| Reach calibration "3 s"                           | 5 s, at least 45 samples                                                                       | Time to reach all four edges, and enough samples to trim the outer 3% on each axis.                                       |
+| Three canvas layers (ink, live, cursor)           | Two (ink, and live + cursor)                                                                   | The cursor changes whenever the live stroke does, so a separate layer saved nothing.                                      |
+| ESLint 9                                          | ESLint 10                                                                                      | Current at build time, and compatible with typescript-eslint 8.74.                                                        |
+| Playwright on "Edge/Chromium"                     | Chromium only                                                                                  | Edge is Chromium. One project keeps CI simple. Firefox and Safari are untested (see README › Limitations).                |
+| `ui/CameraPreview`                                | `app/preview.ts` (a drawing function) plus a `<canvas>` in `App`                               | It's drawn from the engine's frame handler, outside React, like the board.                                                |
+| Hover and press feedback on air-clickable buttons | Done, plus an undoable-Clear toast, "no hand" / "too dark" hints and a session recorder/replay | Found necessary while building M4–M6.                                                                                     |
+| S1 shape snapping, S2 presenter mode              | Not built                                                                                      | Stretch goals. Time went to tests, measurement and docs instead.                                                          |
 
 ---
 

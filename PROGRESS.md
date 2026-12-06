@@ -1,4 +1,73 @@
-# PROGRESS
+# Morning summary
+
+**Every milestone in PLAN.md (M0–M8) is built and committed on the local `overhaul` branch: 11 commits, nothing pushed, no remotes touched.** `npm run check` (lint, format, typecheck, 168 unit and component tests, build) and `npm run e2e` (11 Playwright tests on the production build) pass. What's missing is everything that needs a real webcam or GitHub. The gesture thresholds have never seen a real hand, real-camera performance is unmeasured, and the CI and Pages workflows have never run.
+
+## What was built
+
+The 702-line Create React App component is gone. In its place:
+
+- **A gesture pipeline with no DOM or React dependencies** (`src/input`). It computes a scale-invariant pinch ratio on MediaPipe's 3D world landmarks, maps the camera to the board uniformly (with optional reach calibration), smooths with a 1€ filter tuned by a benchmark, and runs a state machine with hysteresis, press/release debounce, tail trimming and a tracking-loss grace period.
+- **A vector whiteboard:** undo/redo, a stroke eraser, an undoable Clear, resizing without losing the drawing, PNG and SVG export, keyboard shortcuts, and a toolbar you press by pinching.
+- **Vision:** MediaPipe Tasks (`tasks-vision` 1.3.0) on the main thread or in a Web Worker, GPU with CPU fallback. Camera errors are typed and explained. "No hand" and "too dark" hints, and a performance HUD.
+- **Tuning and real-data tools:** settings (sensitivity, smoothing, worker, calibration), a landmark recorder, session replay, `npm run fixtures`, and `?demo`, which replays a synthetic hand through the real pipeline.
+- **Tests:** 168 Vitest tests (unit, gesture scenarios against a naive baseline, components) and 11 Playwright tests, including the live camera path with Chromium's fake camera. A synthetic benchmark (`npm run bench`).
+- **CI and deploy:** lint, format, typecheck, tests, build, a benchmark summary, e2e, and a GitHub Pages workflow.
+- **Docs:** README, `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/PERFORMANCE.md`, a screenshot.
+
+About 5,100 lines of app code and 2,300 lines of tests. The first page load is about 90 kB of gzipped JS. MediaPipe (45 kB of JS, a 15 MB wasm runtime that is 4.3 MB gzipped, and the 7.8 MB model) loads only when you start the camera.
+
+## What works, and how I know
+
+| Claim                                                                                           | Evidence                                                              |
+| ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| The demo draws 13 strokes and presses 3 toolbar buttons hands-free                              | Scenario test, and e2e on the production build                        |
+| No false strokes from a hand resting near the threshold; brief glitches don't split strokes     | Scenario tests; bench: 0 vs 158–310 strokes/min for a naive threshold |
+| 3.3× less pointer jitter at rest, 11–27 ms of lag in motion                                     | `npm run bench` (synthetic noise)                                     |
+| Mouse drawing, undo/redo, eraser, Clear + Undo, resize, settings across reloads, session replay | e2e, with pixel checks on the canvas                                  |
+| Camera → MediaPipe → pipeline runs, on the main thread and in the worker                        | e2e with Chromium's fake camera (a test pattern, not a hand)          |
+| A denied camera explains itself within 3 s                                                      | e2e and a component test                                              |
+| The GPU delegate loads; inference 6.4 ms (main) / 7.3 ms (worker)                               | In the browser on this laptop, on a still frame with no hand          |
+
+## What doesn't work yet, or isn't verified
+
+1. **It has never been used with a real hand.** There was no webcam. The thresholds (pinch 0.30/0.45), debounce times and 1€ settings come from hand geometry and synthetic noise. Real MediaPipe noise isn't white, and real pinches may sit at different ratios. Expect to re-tune. **This is the biggest risk in the project.**
+2. **Real-camera performance is unmeasured:** frame rate, frame→ink latency, long tasks, motion→photon. `docs/PERFORMANCE.md` has an empty table waiting for them.
+3. **CI and Pages have never run**, because I couldn't push. I took the action versions (`checkout@v6`, `setup-node@v6`, `upload-artifact@v7`, `configure-pages@v5`, `upload-pages-artifact@v5`, `deploy-pages@v4`) from a web search. If one is wrong, the first run fails at that step and the fix is one line. Until Pages is enabled, the README's live-demo links return 404 and the CI badge is blank.
+4. **Only Chromium and Edge are tested.** Firefox, Safari and phones haven't been tried.
+5. **No GIF yet**, and the demo hand is synthetic. Both the badge and the README say so.
+
+## Decisions for you, in order
+
+1. **Try it with your webcam:** `npm ci`, `npm run dev`, press **Start camera**, press `H` for the HUD. If pinching feels wrong, try Settings › sensitivity and smoothing before touching code.
+2. **Record five sessions** (hover, three strokes, a word, left hand, dim light) with Settings › Record hand session. Add `"expect": { "strokes": N }`, commit them to `src/fixtures/recorded/`, and re-tune `src/input/config.ts` until `npm test` passes. Then fill in the table in `docs/PERFORMANCE.md` and decide whether worker inference should become the default (PLAN A12).
+3. **Review the branch:** `git log --stat master..overhaul`. Read the PLAN.md TL;DR and §3.8 (where the build differs from the plan), then `docs/ARCHITECTURE.md`.
+4. **Merge and push, yourself.** I suggest tagging the old state first (`git tag hackathon-v0 aac114c`), then a normal merge to keep the step-by-step history. CI also runs on pushes to `overhaul`. Watch the first run.
+5. **Enable GitHub Pages:** Settings → Pages → Source: GitHub Actions. Then fill in the repo's About box: description, website and topics (PLAN §3.6).
+6. **Record the README GIF:** `docs/TESTING.md` › "Recording the README GIF".
+7. **The rest of PLAN.md › Decisions for me:** whether my guesses about your profile were right (A1: front-end-leaning SWE internships, about 8 h/week), the MIT licence, the repo name, and replacing the synthetic demo with a real recording.
+
+## Mentor's note
+
+- **The engineering story is real, and anyone can check it.** The gesture defences are measured against a naive baseline, a benchmark changed a default, and the e2e tests found three real bugs (a wrong latency clock, a slow camera-denied error, and a camera left on after Stop). Lead with that.
+- **It's only interview-proof if you can explain every part without notes.** Before you pin it, read `docs/ARCHITECTURE.md`, then rewrite the state machine and the 1€ filter from memory and run the tests against your version. Expect these questions: "Why world landmarks?" "How did you measure latency, and how do you know the measurement is right?" "Why drop frames instead of queuing them?"
+- **The weakest claim today is "it works well with real hands".** The README says the thresholds were tuned on synthetic data. Keep that line until it stops being true.
+
+## Check my work in two minutes
+
+```powershell
+npm ci; npm run check; npm run e2e
+```
+
+Then run `npm run dev` and open <http://localhost:5173/?demo&hud>.
+
+Housekeeping:
+
+- `OVERNIGHT_BRIEF.md` is untracked and listed in `.git/info/exclude`, which is local only.
+- Commits use the name and email from your existing history, passed per command. No git config was changed, and no commit has a Claude co-author line.
+
+---
+
+# Progress log
 
 > If you are resuming (after context compaction or a pause), re-read PLAN.md and this file first, then continue from **Next step**.
 
@@ -19,7 +88,7 @@
 
 ## Next step
 
-All milestones are done. Quality pass: re-check every claim in the README against the code and the test output, look for gaps in test coverage, then write the Morning summary at the top of this file and make the final commit.
+All milestones and the quality pass are done. The remaining steps need you: see **Decisions for you** in the Morning summary above.
 
 ## Log
 
@@ -110,6 +179,12 @@ All milestones are done. Quality pass: re-check every claim in the README agains
   - `App` re-rendered twice a second only to feed the HUD. `PerfHud` now subscribes itself.
   - `npm run check` now includes the Prettier check, as CI does.
 - `npm run check`: lint, format, typecheck, 168 unit tests and build all pass. `npm run e2e`: 11 passed (30.5 s).
+
+### Quality pass and wrap-up
+
+- Re-checked the README's numbers and claims against the bench output, the test counts (168 unit, 11 e2e) and the code (keyboard shortcuts, query parameters, lazy loading of MediaPipe).
+- Added PLAN.md §3.8, which lists where the build differs from the plan and why (1€ defaults, worker opt-in, 30 ms press debounce, 5 s calibration, two canvas layers, ESLint 10, Chromium-only e2e, stretch goals not built). Updated the TL;DR.
+- Wrote the Morning summary at the top of this file.
 
 ## Decisions made along the way
 
