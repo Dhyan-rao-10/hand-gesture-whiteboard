@@ -100,7 +100,7 @@ Video is processed on your device by [MediaPipe Hand Landmarker](https://develop
 
 ## Limitations
 
-- **Gesture thresholds were tuned on synthetic data.** No webcam was available while building this. The defaults are conservative and adjustable in Settings, but they need re-tuning on real recordings.
+- **Gesture thresholds were tuned on synthetic data.** The app was built without a webcam. It has since been tried with a real hand and works well on the default settings, but the thresholds haven't been tuned on recorded sessions yet. Sensitivity and smoothing are adjustable in Settings.
 - **Tested in Chromium and Edge only.** Firefox and Safari haven't been tried. Expect rough edges in Safari: the worker path needs `OffscreenCanvas` with WebGL, and the latency metric uses `requestVideoFrameCallback`.
 - **One hand at a time**, and the hand model's accuracy drops in poor light (the app says so).
 - **Mid-air drawing is tiring** over long sessions: it's good for sketches and annotations, not for long writing.

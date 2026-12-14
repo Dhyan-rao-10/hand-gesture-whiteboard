@@ -1,5 +1,7 @@
 # Morning summary
 
+> **Update, 2026-12-14:** you've since tried it with a real hand on a webcam, and it works well on the default settings. The `overhaul` branch has been pushed to GitHub; `master` is unchanged. The thresholds still haven't been tuned on recorded sessions, and real-camera performance is still unmeasured. The rest of this summary is as written on the night.
+
 **Every milestone in PLAN.md (M0–M8) is built and committed on the local `overhaul` branch: 11 commits, nothing pushed, no remotes touched.** `npm run check` (lint, format, typecheck, 168 unit and component tests, build) and `npm run e2e` (11 Playwright tests on the production build) pass. What's missing is everything that needs a real webcam or GitHub. The gesture thresholds have never seen a real hand, real-camera performance is unmeasured, and the CI and Pages workflows have never run.
 
 ## What was built
@@ -185,6 +187,12 @@ All milestones and the quality pass are done. The remaining steps need you: see 
 - Re-checked the README's numbers and claims against the bench output, the test counts (168 unit, 11 e2e) and the code (keyboard shortcuts, query parameters, lazy loading of MediaPipe).
 - Added PLAN.md §3.8, which lists where the build differs from the plan and why (1€ defaults, worker opt-in, 30 ms press debounce, 5 s calibration, two canvas layers, ESLint 10, Chromium-only e2e, stretch goals not built). Updated the TL;DR.
 - Wrote the Morning summary at the top of this file.
+
+### After the overnight run (2026-12-14)
+
+- First real-hand use, by you: drawing works well on the default settings. No sessions recorded yet, so the thresholds are still the synthetic-data defaults.
+- README › Limitations now says it has been tried with a real hand, and still says the thresholds haven't been tuned on recordings.
+- Pushed the `overhaul` branch to GitHub at your request. `master` is untouched, so the live demo (GitHub Pages deploys from `master`) isn't up yet.
 
 ## Decisions made along the way
 
